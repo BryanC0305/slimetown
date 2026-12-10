@@ -69,6 +69,10 @@ input[type=text],input[type=date],textarea{background:#fff;border:3px solid #d9b
 #tour.on{display:flex}
 #tour img{width:64px;height:88px;image-rendering:pixelated;flex:none}
 #tour .say{background:var(--paper);border:3px solid var(--wood2);border-radius:10px;padding:10px 12px;box-shadow:0 3px 0 var(--wood2);flex:1;font-size:16px;line-height:1.35}
+#media{position:fixed;z-index:4;display:none;background:#2b2118;border:4px solid var(--wood2);border-radius:10px;overflow:hidden;box-shadow:0 4px 0 var(--wood2)}
+#media.on{display:block}
+#media .mbar{display:flex;gap:6px;align-items:center;padding:4px 6px;background:var(--paper);font-size:13px}
+#mBody{position:relative;width:100%}
 #chatbox{position:fixed;left:10px;right:10px;bottom:calc(64px + env(safe-area-inset-bottom));z-index:7;display:none;gap:6px}
 #chatbox.on{display:flex}
 .emotes{position:fixed;right:10px;bottom:calc(64px + env(safe-area-inset-bottom));z-index:7;display:none;gap:6px;background:var(--paper);border:3px solid var(--wood2);border-radius:8px;padding:6px}
@@ -88,6 +92,7 @@ input[type=text],input[type=date],textarea{background:#fff;border:3px solid #d9b
 <div class="hud">
   <div class="pill" id="hudL"></div>
   <div class="sp"></div>
+  <div class="pill" id="hudSeason" style="font-size:14px"></div>
   <div class="pill" id="hudCoins"><span class="coin"></span><span id="coinN">0</span></div>
 </div>
 <div class="panel" id="panel"></div>
@@ -95,6 +100,7 @@ input[type=text],input[type=date],textarea{background:#fff;border:3px solid #d9b
 <div id="chatbox"><input type="text" id="chatIn" maxlength="60" placeholder="Say something" class="grow"><button class="btn g" id="chatSend">Send</button></div>
 <div class="emotes" id="emotes"></div>
 <div id="tour"><img id="tourImg" alt=""><div class="say"><div id="tourText"></div><div class="row" style="justify-content:flex-end;margin-top:8px"><span class="muted tiny grow" id="tourStep"></span><button class="btn sm" id="tourSkip">Skip</button><button class="btn g sm" id="tourNext">Next</button></div></div></div>
+<div id="media"><div class="mbar"><span id="mTitle" class="grow" style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis"></span><a id="mOpen" target="_blank" rel="noopener" class="btn sm" style="text-decoration:none;color:inherit">Open</a><button class="btn sm" id="mClose">x</button></div><div id="mBody"></div></div>
 <div id="toasts"></div>
 <div id="ovl"><div class="box" id="ovlBox"></div></div>
 <script type="module">
@@ -159,12 +165,20 @@ if (!S || !S.v) S = freshSave();
 function migrate() {
   const d = { xp: 0, lvl: 1, tools: { pot: 1 }, meals: {}, eggs: [], pets: [], pet: null, boost: { mult: 1, min: 0 }, outfit: { glasses: null, cape: null }, chests: {}, forage: {}, deepest: 0, treats: 0 };
   for (const k in d) if (S[k] === undefined) S[k] = d[k];
+  const d2 = { built: {}, house: { items: [], inv: { bed: 1, plant: 1, rug: 1 } }, museum: {}, found: {}, log: {}, skills: {}, train: { str: 0, tough: 0, agi: 0 }, ach: {}, title: null, raid: null, raidWins: 0, grades: null, colClaim: {}, farmServer: 1, status: '' };
+  for (const k in d2) if (S[k] === undefined) S[k] = d2[k];
+  if (!S.gh) S.gh = Array.from({ length: 4 }, () => ({ crop: null, g: 0 }));
+  S.cnt = Object.assign({ quests: 0, bosses: 0, meals: 0, fish: 0, kills: 0, steps: 0, harvest: 0, trades: 0 }, S.cnt || {});
+  for (const p of S.pets) S.found['pet:' + p.type] = 1;
+  for (const h of S.hats) S.found['style:' + h] = 1;
+  for (const k in S.farm.basket) if (S.farm.basket[k] > 0 && ['mushroom', 'berry'].includes(k)) S.found['ing:' + k] = 1;
   if (!S.gear) { const w = { id: 'starter', kind: 'wep', type: 'sword', tier: 0, dmg: 4, name: 'Wooden sword' }; S.gear = { items: [w], wep: w.id, arm: null }; }
 }
 migrate();
 let saveT = 0;
 function save() {
   S.updated = Date.now();
+  try { if (S.char) checkAch(); } catch (e) {}
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {}
   clearTimeout(saveT); saveT = setTimeout(() => NET.pushSave && NET.pushSave(), 1500);
 }
@@ -296,18 +310,24 @@ function resize() {
   const land = W >= 760 && W >= H;
   view = land ? { x: 0, y: 60, w: W - 410, h: H - 60 } : { x: 0, y: 56, w: W, h: H * .44 - 56 + 20 };
 }
-addEventListener('resize', resize); resize();
+addEventListener('resize', () => { resize(); try { placeMedia(); } catch (e) {} }); resize();
 
 /* ---------- world layout ---------- */
-const NODES = { F: [106, 170], C: [220, 170], B: [334, 170], Q: [220, 262], J: [220, 303], S: [85, 303], H: [355, 303], D: [220, 412] };
-const EDGES = [['F', 'C'], ['C', 'B'], ['C', 'Q'], ['Q', 'J'], ['J', 'S'], ['J', 'H'], ['J', 'D']];
+const NODES = { F: [106, 170], C: [220, 170], B: [334, 170], Q: [220, 262], J: [220, 303], S: [85, 303], H: [355, 303], D: [220, 412], Y: [220, 152], K: [85, 322], R: [220, 361], L1: [55, 361], L2: [135, 361], R1: [305, 361], R2: [385, 361] };
+const EDGES = [['F', 'C'], ['C', 'B'], ['C', 'Q'], ['Q', 'J'], ['J', 'S'], ['J', 'H'], ['J', 'R'], ['R', 'D'], ['R', 'L2'], ['L2', 'L1'], ['R', 'R1'], ['R1', 'R2'], ['C', 'Y'], ['S', 'K']];
 const AREAS = {
   farm: { r: [16, 16, 180, 136], node: 'F', label: 'Farm', lp: [106, 10] },
   arena: { r: [244, 16, 180, 136], node: 'B', label: 'Boss arena', lp: [334, 10] },
   quests: { r: [150, 186, 140, 100], node: 'Q', label: 'Quest board', lp: [259, 196] },
   shop: { r: [40, 196, 90, 86], node: 'S', label: 'Shop', lp: [85, 192] },
   hall: { r: [310, 196, 90, 86], node: 'H', label: 'Friends hall', lp: [355, 192] },
-  forest: { r: [176, 384, 88, 56], node: 'D', label: 'Wild forest', lp: [220, 380] }
+  forest: { r: [176, 384, 88, 56], node: 'D', label: 'Wild forest', lp: [220, 380] },
+  home: { r: [198, 90, 44, 60], node: 'Y', label: 'Home', lp: [220, 84] },
+  dock: { r: [16, 312, 124, 40], node: 'K', label: 'Fishing dock', lp: [46, 324] },
+  library: { r: [20, 372, 70, 52], node: 'L1', label: 'Library', lp: [55, 430] },
+  museum: { r: [100, 372, 70, 52], node: 'L2', label: 'Museum', lp: [135, 430] },
+  dojo: { r: [270, 372, 70, 52], node: 'R1', label: 'Dojo', lp: [305, 430] },
+  greenhouse: { r: [350, 372, 70, 52], node: 'R2', label: 'Greenhouse', lp: [385, 430] }
 };
 function plotRect(i) { const col = i % 6, row = Math.floor(i / 6); return [28 + col * 26, 34 + row * 44, 20, 30]; }
 
@@ -363,10 +383,12 @@ function prerender() {
   r(348, 262, 14, 20, '#5e3a22'); r(322, 228, 14, 14, '#fff4c0'); r(374, 228, 14, 14, '#fff4c0');
   r(350, 224, 10, 10, '#e57373'); r(349, 225, 12, 6, '#e57373'); r(351, 234, 8, 2, '#e57373');
   r(196, 396, 6, 44, '#6b4a2b'); r(238, 396, 6, 44, '#6b4a2b'); r(192, 392, 56, 6, '#7a5232'); r(192, 392, 56, 2, '#5e3a22');
-  for (let x = 120; x < 330; x += 11) if (x < 186 || x > 248) spr(c, x % 2 ? SPR.pine : SPR.tree, TREEPAL, x + M - 6, 418 + M - 13 + (x % 3) * 3);
   /* below river: pond, flowers */
-  r(60, 378, 70, 34, '#5aa6d6'); r(64, 374, 62, 4, '#5aa6d6'); r(64, 412, 62, 4, '#5aa6d6'); r(74, 390, 10, 2, '#8cc8ea'); r(100, 400, 12, 2, '#8cc8ea');
-  r(300, 380, 60, 6, '#8a5a36'); r(304, 386, 4, 6, '#6b4a2b'); r(352, 386, 4, 6, '#6b4a2b');
+  r(20, 356, 400, 10, '#d8c08f'); for (let x = 24; x < 418; x += 9) r(x, 358 + (x % 3) * 2, 2, 1, '#c4a46f');
+  r(76, 306, 18, 40, '#a0703f'); for (let i = 0; i < 8; i++) r(76, 309 + i * 5, 18, 1, '#7a5232'); r(76, 344, 3, 5, '#6b4a2b'); r(91, 344, 3, 5, '#6b4a2b');
+  r(216, 142, 9, 20, '#d8c08f');
+  r(204, 114, 32, 28, '#e8d2a6'); r(200, 110, 40, 6, '#9a5a8a'); r(203, 104, 34, 6, '#9a5a8a'); r(207, 98, 26, 6, '#9a5a8a'); r(212, 94, 16, 4, '#9a5a8a'); r(200, 114, 40, 2, '#7a3a6a');
+  r(228, 90, 5, 10, '#8a5a36'); r(216, 128, 9, 14, '#6b4a2b'); r(222, 135, 1, 1, '#f2c14e'); r(207, 120, 7, 6, '#8cc8ea'); r(226, 120, 7, 6, '#8cc8ea'); r(210, 120, 1, 6, '#e8d2a6'); r(229, 120, 1, 6, '#e8d2a6');
   for (let i = 0; i < 90; i++) {
     const x = Math.floor(R() * WORLD), y = Math.floor(R() * WORLD);
     if (inAny(x, y, 6)) continue;
@@ -375,7 +397,7 @@ function prerender() {
   }
   /* bushes and trees inside */
   const bush = (x, y) => { r(x, y + 2, 12, 6, '#4f8a3a'); r(x + 2, y, 8, 3, '#5f9a3e'); r(x + 3, y + 2, 3, 2, '#7fbf55'); };
-  [[132, 300], [380, 312], [26, 200], [404, 236], [140, 360], [270, 420], [420, 380], [170, 410]].forEach(([x, y]) => bush(x, y));
+  [[132, 300], [380, 312], [26, 200], [404, 236], [140, 360], [270, 420], [420, 380], [170, 410]].filter(([x, y]) => !inAny(x + 6, y + 4, 4)).forEach(([x, y]) => bush(x, y));
   const trees = [];
   for (let i = 0; i < 700; i++) {
     const x = Math.floor(R() * FULL) - M, y = Math.floor(R() * FULL) - M;
@@ -383,13 +405,13 @@ function prerender() {
     if (inside) continue;
     trees.push([x, y, R() < .4]);
   }
-  [[8, 380], [150, 438], [250, 380], [396, 420], [440, 300], [410, 360], [6, 250], [300, 440]].forEach(([x, y]) => trees.push([x, y, false]));
+  [[8, 380], [150, 438], [250, 380], [396, 420], [440, 300], [410, 360], [6, 250], [300, 440], [254, 440], [182, 440]].filter(([x, y]) => !inAny(x, y - 4, 6)).forEach(([x, y]) => trees.push([x, y, false]));
   trees.sort((a, b) => a[1] - b[1]).forEach(([x, y, p]) => spr(c, p ? SPR.pine : SPR.tree, TREEPAL, x + M - 7, y + M - 13));
 }
 function inAny(x, y, pad) {
   for (const k in AREAS) { const a = AREAS[k].r; if (x > a[0] - pad && x < a[0] + a[2] + pad && y > a[1] - pad && y < a[1] + a[3] + pad) return true; }
   if (y > 155 && y < 185) return true; if (x > 205 && x < 235) return true; if (y > 290 && y < 316 && x > 70 && x < 370) return true; if (y > 326 && y < 356) return true;
-  if (x > 55 && x < 135 && y > 370 && y < 420) return true;
+  if (y > 350 && y < 372 && x > 14 && x < 426) return true;
   return false;
 }
 prerender();
@@ -434,7 +456,7 @@ function enterScene(area) {
 }
 function leaveScene() {
   if (mode !== 'scene') return;
-  mode = 'map'; fadeA = 1; scene = null; P.dest = null;
+  mode = 'map'; fadeA = 1; scene = null; P.dest = null; placing = null; selFurn = null; if (MEDIA.cur && !MEDIA.screen) closeMedia(); else if (MEDIA.cur) $('#media').classList.remove('on'); FI.phase = 'idle';
   $('#panel').classList.remove('on'); hud(); bottomBar();
   NET.moved && NET.moved(true);
 }
@@ -492,7 +514,7 @@ function addCoins(n, sx, sy) {
 
 /* ---------- HUD ---------- */
 function hud() {
-  $('#coinN').textContent = S.coins;
+  $('#coinN').textContent = S.coins; try { seasonPill(); } catch (e) {}
   const L = $('#hudL');
   if (mode === 'scene') { L.innerHTML = '<span style="font-size:20px">&lt;</span> Town'; L.onclick = leaveScene; }
   else if (S.char) { L.innerHTML = '<img src="' + charURL(S.char, S.hat, 2, S.outfit) + '" alt=""><span>' + esc(S.char.name) + '</span><span class="tag">Lv ' + S.lvl + '</span>'; L.onclick = mode === 'adv' ? null : openBackpack; }
@@ -586,7 +608,7 @@ function toggleQuest(id, sx, sy) {
       if (q.streak > 1) toast(q.streak + (q.kind === 'daily' ? ' day' : ' week') + ' streak, +' + (pay - SIZE[q.size].c) + ' bonus coins');
     }
     q.paid = pay; addCoins(pay, sx, sy); sceneFx('quest');
-    const xk = q.kind === 'once' ? 'once' : periodKey(q.kind); if (q.xpKey !== xk) { q.xpKey = xk; addXp(pay); }
+    const xk = q.kind === 'once' ? 'once' : periodKey(q.kind); if (q.xpKey !== xk) { q.xpKey = xk; addXp(pay); cnt('quests'); logDay('q'); raidHit(2); }
   }
   save(); renderPanel();
 }
@@ -611,6 +633,7 @@ function questsPanel() {
     }
   }
   if (!S.quests.length) h += '<p class="muted">No quests yet. Pin one above.</p>';
+  h += '<h3>Grades</h3>' + gradesHtml();
   return h;
 }
 function questsWire() {
@@ -627,6 +650,7 @@ function questsWire() {
     save(); renderPanel(); sceneFx('pin');
   };
   $('#qImport').onclick = importBox;
+  const qg = $('#qGrades'); if (qg) qg.onclick = gradesBox;
   $('#qAdd').onclick = add; $('#qText').onkeydown = e => { if (e.key === 'Enter') add(); };
   document.querySelectorAll('[data-q]').forEach(b => b.onclick = e => { const q = S.quests.find(x => x.id === b.dataset.q); toggleQuest(b.dataset.q, e.clientX, e.clientY); if (q && q.kind === 'once' && q.done) q.doneDay = dayKey(); save(); });
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
@@ -767,7 +791,7 @@ function checkStep(b, i, sx, sy) {
   if (s.done) { s.done = false; addCoins(-STEP_COINS, sx, sy); if (b.team) NET.teamStep(b, i, false); save(); renderPanel(); return; }
   s.done = true; s.by = S.char ? S.char.name : '';
   addCoins(STEP_COINS, sx, sy); bossShake = .4; bossFlash = .15;
-  if (!s.xp) { s.xp = 1; addXp(5); }
+  if (!s.xp) { s.xp = 1; addXp(5); cnt('steps'); logDay('s'); raidHit(5); }
   for (let k = 0; k < 14; k++) hitParts.push({ x: 0, y: 0, vx: rnd(-60, 60), vy: rnd(-90, -20), t: 0, c: Math.random() < .5 ? '#fff8e6' : BOSS_TYPES[b.type] });
   if (b.team) NET.teamStep(b, i, true);
   if (bossDefeated(b)) defeatBoss(b);
@@ -779,7 +803,7 @@ function defeatBoss(b) {
   let bonus = BOSS_BONUS;
   if (S.lucky > 0) { S.lucky--; bonus *= 2; toast('Lucky charm doubled your reward'); }
   b.beatOn = dayKey();
-  addCoins(bonus); addXp(30);
+  addCoins(bonus); addXp(30); cnt('bosses');
   setTimeout(() => overlay('<h2 style="margin:0 0 6px">Boss defeated</h2><p>You beat ' + esc(b.name) + ' and earned ' + bonus + ' bonus coins.</p><div class="row" style="justify-content:flex-end"><button class="btn g" id="okB">Nice</button></div>'), 500);
   setTimeout(() => { const o = $('#okB'); if (o) o.onclick = closeOverlay; }, 520);
   save();
@@ -811,7 +835,7 @@ function bossPanel() {
   const list = allBosses(), live = list.filter(b => !bossDefeated(b)), beat = list.filter(bossDefeated);
   if (bossForm) return bossFormHtml();
   if (!selBoss || !list.find(b => b.id === selBoss)) selBoss = live[0] ? live[0].id : null;
-  let h = '<div class="row"><h2 class="grow" style="margin:0">Boss arena</h2><button class="btn g sm" id="bNew">New boss</button></div>';
+  let h = '<div class="row"><h2 class="grow" style="margin:0">Boss arena</h2><button class="btn g sm" id="bNew">New boss</button></div>' + raidHtml();
   if (!live.length) h += '<p class="muted">No bosses right now. Turn a big assignment into a boss and beat it one step at a time.</p>';
   if (live.length > 1) h += '<div class="chips" style="margin:8px 0">' + live.map(b => '<div class="chip' + (b.id === selBoss ? ' on' : '') + '" data-sb="' + b.id + '">' + esc(b.name) + '</div>').join('') + '</div>';
   const b = list.find(x => x.id === selBoss);
@@ -884,8 +908,8 @@ function bossWire() {
 /* ---------- farm and focus ---------- */
 const F = { running: false, ms: 0, min: 0, coins: 0, away: false, awayMs: 0, group: null, leftGroup: false };
 function focusActive() { return document.visibilityState === 'visible' && document.hasFocus() && mode !== 'adv'; }
-function startFocus() {
-  Object.assign(F, { running: true, ms: 0, min: 0, coins: 0, away: false, leftGroup: false });
+function startFocus(place) {
+  Object.assign(F, { running: true, ms: 0, min: 0, coins: 0, away: false, leftGroup: false, place: place || 'farm', awayAt: 0, awayCounted: 0 });
   NET.focusState && NET.focusState(true); renderPanel(); NET.moved && NET.moved(true);
 }
 function stopFocus(fromGroup) {
@@ -904,26 +928,42 @@ function stopFocus(fromGroup) {
 function fmtMin(m) { return m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m + (m === 1 ? ' minute' : ' minutes'); }
 function fmtClock(ms) { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + pad(m) : pad(m)) + ':' + pad(s % 60); }
 function focusMinute() {
-  F.min++; S.focusTotal++; weekMin(); S.week.min++;
+  F.min++; S.focusTotal++; weekMin(); S.week.min++; logDay('f');
   const gm = S.boost && S.boost.min > 0 ? S.boost.mult : 1; if (gm > 1) S.boost.min--;
-  for (const p of S.farm.plots) if (p.crop && p.g < CROPS[p.crop].min) p.g = Math.min(CROPS[p.crop].min, p.g + gm);
-  if (F.min % 5 === 0) { F.coins++; addCoins(1); }
-  petFocusMinute(); addXp(2);
+  for (const p of S.farm.plots) if (p.crop && p.g < CROPS[p.crop].min) p.g = Math.min(CROPS[p.crop].min, p.g + gm * growMult(p.crop, false));
+  for (const p of S.gh) if (p.crop && p.g < CROPS[p.crop].min) p.g = Math.min(CROPS[p.crop].min, p.g + gm * growMult(p.crop, true));
+  if (F.min % 5 === 0) { const c = Math.random() < .2 * skr('coin') ? 2 : 1; F.coins += c; addCoins(c); }
+  petFocusMinute(); addXp(F.place === 'library' ? 3 : 2); raidHit(1);
   save(); NET.weekMin && NET.weekMin();
 }
 let lastPanelTick = 0;
+const AWAY_GRACE = 120000;
+function catchUpMinutes() { while (Math.floor(F.ms / 60000) > F.min) focusMinute(); }
 function updateFocus(dt) {
   if (!F.running) return;
   const act = focusActive();
-  if (!act) { if (!F.away) { F.away = true; if (F.group) NET.leaveGroup && NET.leaveGroup(F.group, false); } return; }
-  if (F.away) { F.away = false; renderPanel(); toast('Welcome back. Your focus timer was paused while you were away.'); }
+  if (!act) {
+    if (!F.awayAt) { F.awayAt = Date.now(); F.awayCounted = 0; }
+    if (Date.now() - F.awayAt <= AWAY_GRACE) { F.ms += dt * 1000; F.awayCounted += dt * 1000; catchUpMinutes(); }
+    else if (!F.away) { F.away = true; if (F.group) NET.leaveGroup && NET.leaveGroup(F.group, false); }
+    return;
+  }
+  if (F.awayAt) {
+    const gone = Date.now() - F.awayAt, extra = Math.max(0, Math.min(gone, AWAY_GRACE) - (F.awayCounted || 0));
+    F.ms += extra; catchUpMinutes();
+    if (gone > AWAY_GRACE) { if (!F.away && F.group) NET.leaveGroup && NET.leaveGroup(F.group, false); toast('Welcome back. Your timer paused after 2 minutes away.'); }
+    F.awayAt = 0; F.awayCounted = 0; F.away = false; renderPanel();
+  }
   F.ms += dt * 1000;
-  while (Math.floor(F.ms / 60000) > F.min) focusMinute();
-  if (scene === 'farm' && performance.now() - lastPanelTick > 250) { lastPanelTick = performance.now(); const el = $('#fClock'); if (el) el.textContent = fmtClock(F.ms); const nc = $('#fNext'); if (nc) nc.textContent = nextCoinText(); }
+  catchUpMinutes();
+  if (performance.now() - lastPanelTick > 250) { lastPanelTick = performance.now(); const el = $('#fClock'); if (el) el.textContent = fmtClock(F.ms); const nc = $('#fNext'); if (nc) nc.textContent = nextCoinText(); }
 }
 function nextCoinText() { const left = 5 - (F.min % 5); return 'Next coin in ' + left + (left === 1 ? ' minute' : ' minutes'); }
-document.addEventListener('visibilitychange', () => { if (F.running && document.visibilityState !== 'visible') { F.away = true; if (F.group) NET.leaveGroup && NET.leaveGroup(F.group, false); } });
-addEventListener('blur', () => { if (F.running) { F.away = true; if (F.group) NET.leaveGroup && NET.leaveGroup(F.group, false); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') { if (F.running && !F.awayAt) { F.awayAt = Date.now(); F.awayCounted = 0; } save(); NET.pushSave && NET.pushSave(); }
+});
+addEventListener('pagehide', () => { save(); NET.pushSave && NET.pushSave(); });
+addEventListener('blur', () => { if (F.running && !F.awayAt) { F.awayAt = Date.now(); F.awayCounted = 0; } });
 addEventListener('focus', () => { if (F.running && scene === 'farm') renderPanel(); });
 function seedCount(k) { return k === 'carrot' ? Infinity : (S.farm.seeds[k] || 0); }
 let farmTab = 'focus';
@@ -931,36 +971,51 @@ function farmPanel() {
   return '<h2>Farm</h2><div class="seg" id="fTabs" style="margin-bottom:8px"><button data-ft="focus">Focus</button><button data-ft="kitchen">Kitchen</button><button data-ft="pets">Barn</button></div>' +
     (farmTab === 'kitchen' ? kitchenHtml() : farmTab === 'pets' ? petsHtml() : focusHtml());
 }
-function focusHtml() {
-  const f = S.farm;
-  let h = '<div class="card" style="text-align:center"><div class="big" id="fClock">' + fmtClock(F.ms) + '</div>';
+function focusCard(place) {
+  let h = '<div class="card" style="text-align:center"><div class="big" id="fClock">' + fmtClock(F.running ? F.ms : 0) + '</div>';
   if (F.running) {
-    h += '<div class="muted" id="fNext">' + (F.away ? 'Paused while you were away' : nextCoinText()) + '</div><div class="muted tiny">This session: ' + F.coins + ' coins' + (F.group ? ', group focus on' : '') + '</div>' +
+    h += '<div class="muted" id="fNext">' + (F.away ? 'Paused, you were away more than 2 minutes' : nextCoinText()) + '</div><div class="muted tiny">This session: ' + F.coins + ' coins' + (F.group ? ', group focus on' : '') + (F.place === 'library' ? ', in the library' : '') + '</div>' +
+      '<div class="row" style="margin-top:8px"><input type="text" id="fStatus" maxlength="40" placeholder="What are you studying?" value="' + esc(S.status || '') + '"><button class="btn sm" id="fStatusOk">Set</button></div>' +
       '<button class="btn r" id="fStop" style="margin-top:8px;width:100%">Stop focusing</button>';
   } else {
-    h += '<div class="muted">Crops grow 1 step for every minute you focus. You get 1 coin every 5 minutes and 2 XP every minute. Leaving the app pauses it.</div>' +
-      '<button class="btn g" id="fStart" style="margin-top:8px;width:100%">Start focusing</button>';
-    if (NET.on) h += '<button class="btn b" id="fGroup" style="margin-top:6px;width:100%">Focus with friends</button>';
+    h += '<div class="muted">Crops grow every minute you focus. You get 1 coin every 5 minutes and ' + (place === 'library' ? 3 : 2) + ' XP every minute. If you leave the app for more than 2 minutes, it pauses.</div>' +
+      '<input type="text" id="fStatus" maxlength="40" placeholder="What are you studying? (optional)" value="' + esc(S.status || '') + '" style="margin-top:8px">' +
+      '<button class="btn g" id="fStart" data-place="' + place + '" style="margin-top:8px;width:100%">Start focusing</button>';
+    if (NET.on && place === 'farm') h += '<button class="btn b" id="fGroup" style="margin-top:6px;width:100%">Focus with friends</button>';
   }
-  h += '</div>';
+  return h + '</div>';
+}
+function focusHtml() {
+  const f = S.farm;
+  let h = focusCard('farm');
   if (S.boost.min > 0) h += '<div class="card tiny">Crops grow ' + S.boost.mult + 'x for ' + S.boost.min + ' more focus minutes</div>';
   const inv = NET.groupInvites ? NET.groupInvites() : [];
   if (!F.running && inv.length) h += inv.map(g => '<div class="card row"><div class="grow">' + esc(g.name) + ' is leading a group focus</div><button class="btn b sm" data-join="' + g.gid + '">Join</button></div>').join('');
-  h += '<h3>Seeds</h3><div class="chips">' + Object.keys(CROPS).filter(k => !CROPS[k].rare || seedCount(k) > 0).map(k => {
+  h += mediaHtml();
+  const cnts = serverCounts();
+  h += '<h3>Farm server</h3><div class="chips">' + Array.from({ length: SERVERS }, (_, i) => i + 1).map(i => '<div class="chip' + (S.farmServer === i ? ' on' : '') + '" data-srv="' + i + '">' + i + (cnts[i] ? ' <span class="muted tiny">(' + cnts[i] + ')</span>' : '') + '</div>').join('') + '</div>' +
+    '<div class="muted tiny" style="margin-top:4px">' + (NET.on ? 'Friends who pick the same server farm next to you. Numbers show friends in each server. Everyone keeps their own crops.' : 'Sign in to see friends farming in your server.') + '</div>';
+  const si = seasonIdx();
+  h += '<h3>Seeds</h3><div class="muted tiny">' + SEASONS[si].n + ': ' + SEASONS[si].crops.map(k => ingName(k).toLowerCase()).join(' and ') + ' grow faster, other crops slower. Season changes in ' + seasonLeft() + '.</div><div class="chips" style="margin-top:4px">' + Object.keys(CROPS).filter(k => !CROPS[k].rare || seedCount(k) > 0).map(k => {
     const n = seedCount(k);
     return '<div class="chip' + (f.sel === k ? ' on' : '') + '" data-seed="' + k + '"><img src="' + ingURL(k) + '" alt="">' + CROPS[k].n + ' <span class="muted tiny">' + (n === Infinity ? 'free' : 'x' + n) + '</span></div>';
   }).join('') + '</div><div class="muted tiny" style="margin-top:6px">Tap an empty plot to plant. Tap a ready crop to pick it.</div>';
   const bk = Object.keys(f.basket).filter(k => f.basket[k] > 0);
-  if (bk.length) h += '<h3>Basket</h3><div class="chips">' + bk.map(k => '<div class="chip"><img src="' + ingURL(k) + '" alt="">' + ingName(k) + ' ' + f.basket[k] + '</div>').join('') + '</div>';
+  if (bk.length) h += '<h3>Basket</h3><div class="chips">' + bk.map(k => '<div class="chip"><img src="' + itemIcon(k) + '" alt="">' + esc(ingName(k)) + ' ' + f.basket[k] + '</div>').join('') + '</div>';
   h += '<div class="muted tiny" style="margin-top:10px">Total focus: ' + fmtMin(S.focusTotal) + '. This week: ' + fmtMin(weekMin()) + '.</div>';
   return h;
 }
+function readStatus() { const st = $('#fStatus'); if (st) S.status = filterChat(st.value.trim()).slice(0, 40); save(); }
 function focusWire() {
-  const s = $('#fStart'); if (s) s.onclick = startFocus;
+  const s = $('#fStart'); if (s) s.onclick = () => { readStatus(); startFocus(s.dataset.place || 'farm'); };
+  const so = $('#fStatusOk'); if (so) so.onclick = () => { readStatus(); NET.moved && NET.moved(true); toast(S.status ? 'Status set' : 'Status cleared'); };
+  const fs = $('#fStatus'); if (fs) fs.onkeydown = e => { if (e.key === 'Enter') { readStatus(); NET.moved && NET.moved(true); fs.blur(); } };
   const t = $('#fStop'); if (t) t.onclick = () => { if (F.group && NET.isGroupHost && NET.isGroupHost(F.group)) NET.leaveGroup(F.group, true); else stopFocus(false); };
-  const g = $('#fGroup'); if (g) g.onclick = () => { startFocus(); NET.startGroup(); };
-  document.querySelectorAll('[data-join]').forEach(b => b.onclick = () => { startFocus(); NET.joinGroup(b.dataset.join); });
+  const g = $('#fGroup'); if (g) g.onclick = () => { readStatus(); startFocus('farm'); NET.startGroup(); };
+  document.querySelectorAll('[data-join]').forEach(b => b.onclick = () => { readStatus(); startFocus('farm'); NET.joinGroup(b.dataset.join); });
   document.querySelectorAll('[data-seed]').forEach(c => c.onclick = () => { S.farm.sel = c.dataset.seed; save(); renderPanel(); });
+  document.querySelectorAll('[data-srv]').forEach(c => c.onclick = () => { S.farmServer = +c.dataset.srv; save(); NET.moved && NET.moved(true); renderPanel(); });
+  mediaWire();
 }
 function farmWire() {
   document.querySelectorAll('#fTabs button').forEach(b => { b.classList.toggle('on', b.dataset.ft === farmTab); b.onclick = () => { farmTab = b.dataset.ft; renderPanel(); }; });
@@ -989,7 +1044,7 @@ function kitchenWire() {
 }
 function petsHtml() {
   let h = '';
-  if (S.eggs.length) h += '<h3 style="margin-top:4px">Eggs</h3>' + S.eggs.map(e => '<div class="item"><img src="' + sprURL('egg' + (e.rare ? 1 : 0), SPR.egg, { w: '#f4e8d8', s: e.rare ? '#8a4fb0' : '#6bb36b' }, 5) + '" alt=""><div class="grow"><div>' + (e.rare ? 'Rare egg' : 'Egg') + '</div><div class="muted tiny">Hatches after ' + (e.need - e.prog) + ' more focus minutes</div></div></div>').join('');
+  if (S.eggs.length) h += '<h3 style="margin-top:4px">Eggs</h3>' + S.eggs.map(e => '<div class="item"><img src="' + sprURL('egg' + (e.rare ? 1 : 0), SPR.egg, { w: '#f4e8d8', s: e.rare ? '#8a4fb0' : '#6bb36b' }, 5) + '" alt=""><div class="grow"><div>' + (e.rare ? 'Rare egg' : 'Egg') + '</div><div class="muted tiny">Hatches after ' + Math.ceil(e.need - e.prog) + ' more focus minutes</div></div></div>').join('');
   if (!S.pets.length) h += '<p class="muted">No pets yet. Buy an egg at the shop or find a rare egg on adventures, then focus to hatch it.</p>';
   else h += '<h3 style="margin-top:4px">Pets</h3><div class="muted tiny">Pets grow when you focus, follow you around town and fight with you on adventures. Feed them so they stay happy.</div>';
   for (const p of S.pets) {
@@ -1004,7 +1059,7 @@ function feedOptions(p) {
   const out = [];
   if (S.treats) out.push('<div class="chip" data-feed="' + p.id + ':treat:x">Treat x' + S.treats + '</div>');
   for (const k in S.meals) if (S.meals[k] > 0 && RECIPES[k]) out.push('<div class="chip" data-feed="' + p.id + ':meal:' + k + '"><img src="' + mealURL(k) + '" alt="">' + RECIPES[k].n + ' x' + S.meals[k] + '</div>');
-  for (const k of ['carrot', 'tomato', 'pumpkin', 'starfruit', 'berry', 'mushroom']) if (S.farm.basket[k] > 0) out.push('<div class="chip" data-feed="' + p.id + ':crop:' + k + '"><img src="' + ingURL(k) + '" alt="">' + ingName(k) + ' x' + S.farm.basket[k] + '</div>');
+  for (const k of ['carrot', 'tomato', 'pumpkin', 'starfruit', 'berry', 'mushroom'].concat(Object.keys(FISH).map(f => 'f_' + f))) if (S.farm.basket[k] > 0) out.push('<div class="chip" data-feed="' + p.id + ':crop:' + k + '"><img src="' + itemIcon(k) + '" alt="">' + ingName(k) + ' x' + S.farm.basket[k] + '</div>');
   return out.length ? out.join('') : '<span class="muted tiny">Nothing to feed. Grow crops, cook, or buy treats.</span>';
 }
 function petsWire() {
@@ -1019,19 +1074,19 @@ function petsWire() {
     feedPet(p, amt); toast(esc(p.name) + ' loved it'); renderPanel();
   });
 }
-function plotTap(i, sx, sy) {
-  const p = S.farm.plots[i]; if (!p) return;
+function plotTap(i, sx, sy, list) {
+  const p = (list || S.farm.plots)[i]; if (!p) return;
   if (!p.crop) {
     const k = S.farm.sel || 'carrot';
     if (seedCount(k) <= 0) { toast('No ' + CROPS[k].n.toLowerCase() + ' seeds. Buy some at the shop.', 1); return; }
     if (k !== 'carrot') S.farm.seeds[k]--;
     p.crop = k; p.g = 0; save(); renderPanel(); floatText('Planted', sx, sy, '#c8f0a0');
   } else if (p.g >= CROPS[p.crop].min) {
-    S.farm.basket[p.crop] = (S.farm.basket[p.crop] || 0) + 1;
+    S.farm.basket[p.crop] = (S.farm.basket[p.crop] || 0) + 1; found('crop:' + p.crop); cnt('harvest');
     floatText('+1 ' + CROPS[p.crop].n, sx, sy, '#c8f0a0');
     p.crop = null; p.g = 0; save(); renderPanel();
   } else {
-    const left = CROPS[p.crop].min - p.g; toast(CROPS[p.crop].n + ' needs ' + fmtMin(left) + ' more focus');
+    const left = CROPS[p.crop].min - p.g; toast(CROPS[p.crop].n + ' needs ' + fmtMin(Math.ceil(left)) + ' more focus');
   }
 }
 
@@ -1060,6 +1115,7 @@ function shopPanel() {
     for (const k in TOOLS) { const t = TOOLS[k]; if (!t.price) continue; h += row(mealURL(k === 'oven' ? 'pie' : 'salad'), t.n, 'Unlocks ' + Object.values(RECIPES).filter(r => r.tool === k).map(r => r.n.toLowerCase()).join(', '), S.tools[k] ? '<span class="tag">Owned</span>' : buy('tool:' + k, t.price, t.lv)); }
   } else if (shopTab === 'style') {
     for (const k in HATS) {
+      if (HATS[k].price == null && !S.hats.includes(k)) continue;
       const own = S.hats.includes(k), on = S.hat === k;
       h += row(S.char ? charURL(S.char, k, 3, S.outfit) : sprURL('h' + k, SPR[k], HATPAL, 4), HATS[k].n, own ? (on ? 'Wearing it' : 'You own this') : 'A hat',
         own ? '<button class="btn sm' + (on ? '' : ' g') + '" data-wear="' + k + '">' + (on ? 'Take off' : 'Wear') + '</button>' : buy('hat:' + k, HATS[k].price, HATS[k].lv));
@@ -1070,6 +1126,9 @@ function shopPanel() {
       h += row(S.char ? charURL(S.char, S.hat, 3, fit) : '', o.n, own ? (on ? 'Wearing it' : 'You own this') : o.slot === 'cape' ? 'A cape' : 'Glasses',
         own ? '<button class="btn sm' + (on ? '' : ' g') + '" data-fit="' + k + '">' + (on ? 'Take off' : 'Wear') + '</button>' : buy('fit:' + k, o.price, o.lv));
     }
+  } else if (shopTab === 'home') {
+    h += '<p class="muted tiny">Place furniture in your home (between the farm and the arena).</p>';
+    for (const k in FURN) { const have = (S.house.inv[k] || 0) + S.house.items.filter(i => i.k === k).length; h += row(furnURL(k), FURN[k].n, 'You have ' + have, buy('furn:' + k, FURN[k].p)); }
   } else if (shopTab === 'boss') {
     h += row(sprURL('shield', SPR.shield, { o: '#5e4430', s: '#8aa0b8', w: '#e8eef4', O: '#5e4430' }, 4), 'Shield', 'Blocks the next boss attack. You have ' + S.shield, buy('shield', 40));
     h += row(sprURL('lucky', SPR.lucky, { g: '#4f9a3a', s: '#2f6a2a' }, 4), 'Lucky charm', 'Doubles the bonus for your next boss win. You have ' + S.lucky, buy('lucky', 50));
@@ -1090,13 +1149,14 @@ function shopWire() {
     const pay = n => { if (S.coins < n) { toast('Not enough coins', 1); return false; } addCoins(-n, sx, sy); return true; };
     if (k === 'seed') { if (pay(CROPS[v].price)) { S.farm.seeds[v] = (S.farm.seeds[v] || 0) + 1; toast('Got a ' + CROPS[v].n.toLowerCase() + ' seed'); } }
     else if (k === 'plot') { if (S.farm.plots.length < MAX_PLOTS && pay(plotPrice(S.farm.plots.length))) { S.farm.plots.push({ crop: null, g: 0 }); toast('New plot added to your farm'); } }
-    else if (k === 'hat') { if (pay(HATS[v].price)) { S.hats.push(v); S.hat = v; hud(); NET.pubProfile && NET.pubProfile(); toast('You are wearing the ' + HATS[v].n.toLowerCase()); } }
-    else if (k === 'fit') { const o = OUTFITS[v]; if (pay(o.price)) { S.hats.push(v); S.outfit[o.slot] = v; hud(); toast('You are wearing the ' + o.n.toLowerCase()); } }
+    else if (k === 'hat') { if (pay(HATS[v].price)) { S.hats.push(v); S.hat = v; found('style:' + v); hud(); NET.pubProfile && NET.pubProfile(); toast('You are wearing the ' + HATS[v].n.toLowerCase()); } }
+    else if (k === 'fit') { const o = OUTFITS[v]; if (pay(o.price)) { S.hats.push(v); S.outfit[o.slot] = v; found('style:' + v); hud(); toast('You are wearing the ' + o.n.toLowerCase()); } }
     else if (k === 'wep') { const it = makeWeapon(v, +v2); if (pay(WEP_PRICE[+v2])) { S.gear.items.push(it); if (it.dmg > curWep().dmg) S.gear.wep = it.id; toast('Got the ' + it.name.toLowerCase() + (S.gear.wep === it.id ? ' and equipped it' : '')); } }
     else if (k === 'arm') { const it = makeArmor(+v); if (pay(ARM_PRICE[+v])) { S.gear.items.push(it); if (it.def > curArm().def) S.gear.arm = it.id; toast('Got ' + it.name.toLowerCase()); } }
     else if (k === 'egg') { if (pay(60)) { S.eggs.push({ id: uid8(), rare: 0, need: 20, prog: 0 }); toast('Got an egg. Focus to hatch it.'); } }
     else if (k === 'treat') { if (pay(10)) S.treats++; }
     else if (k === 'tool') { if (pay(TOOLS[v].price)) { S.tools[v] = 1; toast('Got a ' + TOOLS[v].n.toLowerCase()); } }
+    else if (k === 'furn') { if (pay(FURN[v].p)) { S.house.inv[v] = (S.house.inv[v] || 0) + 1; toast('Got a ' + FURN[v].n.toLowerCase() + '. Place it at home.'); } }
     else if (k === 'shield') { if (pay(40)) S.shield++; }
     else if (k === 'lucky') { if (pay(50)) S.lucky++; }
     else if (k === 'siege') {
@@ -1122,10 +1182,12 @@ function hallPanel() {
   h += '<div class="row"><input type="text" id="hCode" maxlength="8" placeholder="Friend code" style="text-transform:uppercase"><button class="btn g" id="hAdd">Add</button></div>';
   const req = NET.requests();
   if (req.length) h += '<h3>Friend requests</h3>' + req.map(r => '<div class="card row"><div class="grow">' + esc(r.name) + '</div><button class="btn g sm" data-acc="' + r.uid + '">Accept</button><button class="x" data-rej="' + r.uid + '">x</button></div>').join('');
+  const tl = NET.tradeList ? NET.tradeList() : [];
+  if (tl.length) h += '<h3>Trades</h3>' + tl.map(t => t.to === NET.me() ? '<div class="card"><div class="tiny">' + esc(t.fromName) + ' gives ' + esc(bundleText(t.give || {})) + '<br>and wants ' + esc(bundleText(t.want || {})) + '</div><div class="row" style="margin-top:6px;justify-content:flex-end"><button class="btn sm" data-tdec="' + t.id + '">Decline</button><button class="btn g sm" data-tacc="' + t.id + '"' + (hasBundle(t.want || {}) ? '' : ' disabled') + '>Accept</button></div></div>' : '<div class="card"><div class="tiny">You offered ' + esc(t.toName) + ' ' + esc(bundleText(t.give || {})) + ' for ' + esc(bundleText(t.want || {})) + '</div><div class="row" style="margin-top:6px;justify-content:flex-end"><button class="btn sm" data-tdec="' + t.id + '">Cancel</button></div></div>').join('');
   const lb = NET.leaderboard();
   h += '<h3>Weekly focus leaderboard</h3>' + lb.map((p, i) => '<div class="lead"><b>' + (i + 1) + '</b><img src="' + (p.char ? charURL(p.char, p.hat, 2) : '') + '" width="24" alt=""><div class="grow">' + esc(p.name) + (p.me ? ' (you)' : '') + '</div><div>' + fmtMin(p.min) + '</div></div>').join('');
   const fl = NET.friendList();
-  h += '<h3>Friends</h3>' + (fl.length ? fl.map(f => '<div class="lead"><span class="dot' + (f.online ? ' on' : '') + '"></span><div class="grow">' + esc(f.name) + (f.focus ? ' <span class="tag">Focusing</span>' : '') + '</div><button class="x" data-unf="' + f.uid + '">x</button></div>').join('') : '<p class="muted">No friends yet. Add one with their code.</p>');
+  h += '<h3>Friends</h3>' + (fl.length ? fl.map(f => '<div class="lead"><span class="dot' + (f.online ? ' on' : '') + '"></span><div class="grow">' + esc(f.name) + (f.focus ? ' <span class="tag">Focusing</span>' : '') + (f.focus && f.status ? '<div class="muted tiny">Studying: ' + esc(f.status) + '</div>' : '') + '</div><button class="btn sm" data-trade="' + f.uid + '" data-tn="' + esc(f.name) + '">Trade</button><button class="x" data-unf="' + f.uid + '">x</button></div>').join('') : '<p class="muted">No friends yet. Add one with their code.</p>');
   h += '<div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn sm" id="hOut">Sign out</button></div>';
   return h;
 }
@@ -1136,6 +1198,9 @@ function hallWire() {
   document.querySelectorAll('[data-rej]').forEach(b => b.onclick = () => NET.reject(b.dataset.rej));
   document.querySelectorAll('[data-unf]').forEach(b => b.onclick = () => { const f = NET.friendList().find(x => x.uid === b.dataset.unf); confirmBox('Remove ' + esc(f ? f.name : 'this friend') + ' from friends?', () => NET.unfriend(b.dataset.unf)); });
   const o = $('#hOut'); if (o) o.onclick = () => NET.signOut();
+  document.querySelectorAll('[data-trade]').forEach(b => b.onclick = () => tradeBox(b.dataset.trade, b.dataset.tn));
+  document.querySelectorAll('[data-tacc]').forEach(b => b.onclick = () => NET.acceptTrade(b.dataset.tacc));
+  document.querySelectorAll('[data-tdec]').forEach(b => b.onclick = () => NET.declineTrade(b.dataset.tdec));
 }
 
 /* ---------- panel router ---------- */
@@ -1177,18 +1242,21 @@ function drawMap() {
   for (let i = S.farm.plots.length; i < MAX_PLOTS; i++) { const r = plotRect(i); bx.fillStyle = '#93b070'; bx.fillRect(X(r[0]), Y(r[1]), r[2], r[3]); }
   /* boss in arena */
   const live = allBosses().filter(b => !bossDefeated(b));
-  if (live.length) {
+  const rsd = raidState();
+  if (rsd && !rsd.won) { const yb = Y(96 + Math.round(Math.sin(T * 3) * 2)); spr(bx, SPR.boss, bossPal('ember'), X(314), yb - 36, 2); spr(bx, SPR.crown, HATPAL, X(326), yb - 46, 3); }
+  else if (live.length) {
     const b = live[0], od = b.due && b.due < dayKey();
     const yb = Y(96 + Math.round(Math.sin(T * 2) * 2));
     spr(bx, SPR.boss, bossPal(b.type), X(334 - 20), yb - 36, 2);
     if (od && Math.floor(T * 3) % 2) { bx.fillStyle = '#d9483b'; bx.fillRect(X(330), Y(44), 8, 3); }
   } else { bx.fillStyle = '#5e646b'; for (let i = 0; i < 4; i++) bx.fillRect(X(324 + i * 6), Y(140), 2, 14); }
+  for (const k of LOT_KEYS) drawLotMap(k, X, Y);
   /* quest notes */
   const open = S.quests.filter(q => !questDone(q)).length;
   for (let i = 0; i < Math.min(open, 6); i++) { const nx = X(242 + (i % 3) * 12), ny = Y(210 + Math.floor(i / 3) * 11); bx.fillStyle = '#fbf1dc'; bx.fillRect(nx, ny, 8, 9); bx.fillStyle = i % 2 ? '#5b8fd6' : '#d9483b'; bx.fillRect(nx + 3, ny, 2, 2); }
   /* people sorted by y */
   const ppl = [];
-  if (S.char) ppl.push({ x: P.x, y: P.y, ch: S.char, hat: S.hat, fit: S.outfit, walk: P.walking, flip: P.flip, me: true, emote: myEmote, chat: myChat, name: S.char.name, focus: F.running });
+  if (S.char) ppl.push({ x: P.x, y: P.y, ch: S.char, hat: S.hat, fit: S.outfit, walk: P.walking, flip: P.flip, me: true, emote: myEmote, chat: myChat, name: S.char.name, focus: F.running, status: F.running ? S.status : null });
   const ap = activePet();
   if (ap && S.char) { if (P.px === undefined) { P.px = P.x; P.py = P.y; } const tx = P.x + (P.flip ? 11 : -11), ty = P.y + 2; P.px += (tx - P.px) * .08; P.py += (ty - P.py) * .08; ppl.push({ x: P.px, y: P.py, petOnly: { type: ap.type, evo: ap.evo }, flip: P.flip }); }
   for (const o of (NET.others ? NET.others() : [])) {
@@ -1201,6 +1269,7 @@ function drawMap() {
     drawChar(bx, p.ch, X(p.x), Y(p.y), 1, T + (p.me ? 0 : p.x * .1), { walk: p.walk, flip: p.flip, hat: p.hat, fit: p.fit });
     if (p.focus) { const fy = Y(p.y) - 26 - Math.round(Math.sin(T * 3) * 1.5); bx.fillStyle = '#c8f0a0'; bx.fillRect(X(p.x) - 1, fy, 3, 3); }
   }
+  const stint = SEASONS[seasonIdx()].tint; if (stint) { bx.fillStyle = stint; bx.fillRect(0, 0, bw, bh); }
   return { ox, oy, ppl };
 }
 function drawCrop(c, p, cx, by, u) {
@@ -1213,10 +1282,10 @@ function labelsMap(info) {
   ctx.font = '600 ' + Math.round(clamp(SC * 5.5, 12, 18)) + "px 'Pixelify Sans', monospace";
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const k in AREAS) {
-    const a = AREAS[k], sx = (a.lp[0] + M - info.ox) * SC, sy = (a.lp[1] + M - info.oy) * SC;
-    const w = ctx.measureText(a.label).width + 14, h = Math.round(clamp(SC * 5.5, 12, 18)) + 10;
+    const a = AREAS[k], sx = (a.lp[0] + M - info.ox) * SC, sy = (a.lp[1] + M - info.oy) * SC, lab = LOT_KEYS.includes(k) && !S.built[k] ? a.label + ' lot' : a.label;
+    const w = ctx.measureText(lab).width + 14, h = Math.round(clamp(SC * 5.5, 12, 18)) + 10;
     ctx.fillStyle = '#4a3220'; ctx.fillRect(Math.round(sx - w / 2), Math.round(sy - h / 2), Math.round(w), h);
-    ctx.fillStyle = '#fbf1dc'; ctx.fillText(a.label, sx, sy + 1);
+    ctx.fillStyle = '#fbf1dc'; ctx.fillText(lab, sx, sy + 1);
   }
   const now = performance.now();
   ctx.font = Math.round(clamp(SC * 4.5, 11, 15)) + "px 'Pixelify Sans', monospace";
@@ -1224,13 +1293,17 @@ function labelsMap(info) {
     if (p.petOnly) continue;
     const sx = (p.x + M - info.ox) * SC, sy = (p.y + M - info.oy) * SC;
     const ch = SPR[p.ch.type] || SPR.slime, top = sy - (sprH(ch) + 4) * SC;
-    if (!p.me) { const w = ctx.measureText(p.name).width + 8; ctx.fillStyle = 'rgba(43,33,24,.75)'; ctx.fillRect(sx - w / 2, sy + 4, w, 16); ctx.fillStyle = '#fbf1dc'; ctx.fillText(p.name, sx, sy + 12); }
+    if (!p.me) { const w = ctx.measureText(p.name).width + 8; ctx.fillStyle = 'rgba(43,33,24,.75)'; ctx.fillRect(sx - w / 2, sy + 4, w, 16); ctx.fillStyle = '#fbf1dc'; ctx.fillText(p.name, sx, sy + 12); if (p.title) { const tw = ctx.measureText(p.title).width + 8; ctx.fillStyle = 'rgba(122,79,176,.85)'; ctx.fillRect(sx - tw / 2, sy + 21, tw, 15); ctx.fillStyle = '#fff'; ctx.fillText(p.title, sx, sy + 29); } }
     if (p.chat && now - p.chat.t < 6000) {
       const t = p.chat.text, w = Math.min(ctx.measureText(t).width + 16, 240);
       ctx.fillStyle = '#fff'; ctx.strokeStyle = '#4a3220'; ctx.lineWidth = 2;
       ctx.fillRect(sx - w / 2, top - 30, w, 24); ctx.strokeRect(sx - w / 2, top - 30, w, 24);
       ctx.fillRect(sx - 4, top - 7, 8, 5);
       ctx.fillStyle = '#4a3220'; ctx.fillText(t, sx, top - 17, 224);
+    } else if (p.focus && p.status) {
+      const t = p.status, w = Math.min(ctx.measureText(t).width + 14, 200);
+      ctx.fillStyle = '#eaf6e4'; ctx.strokeStyle = '#4a3220'; ctx.lineWidth = 2; ctx.fillRect(sx - w / 2, top - 28, w, 22); ctx.strokeRect(sx - w / 2, top - 28, w, 22); ctx.fillRect(sx - 4, top - 7, 8, 5);
+      ctx.fillStyle = '#2f4f1a'; ctx.fillText(t, sx, top - 17, w - 8);
     } else if (p.emote && now - p.emote.t < 3000) {
       const g = SPR[p.emote.k]; if (g) { const u = Math.round(SC * 1.5); const ex = sx - sprW(g) * u / 2, ey = top - sprH(g) * u - 6 - Math.sin((now - p.emote.t) / 150) * 3; spr(ctx, g, EMOPAL, ex, ey, u); }
     }
@@ -1252,6 +1325,7 @@ function drawScene() {
   else if (scene === 'quests') sceneQuests(a);
   else if (scene === 'shop') sceneShop(a);
   else if (scene === 'hall') sceneHall(a);
+  else if (SCENES[scene]) SCENES[scene](a);
 }
 function sky(a, top, bottom, horizon) {
   bx.fillStyle = top; bx.fillRect(0, 0, a.bw, a.bh);
@@ -1261,39 +1335,119 @@ function hills(a, y, col, seed, amp) {
   bx.fillStyle = col;
   for (let x = 0; x < a.bw; x += 2) { const h = Math.round(Math.sin((x + seed) * .03) * amp + Math.sin((x + seed * 3) * .011) * amp * 1.5); bx.fillRect(x, y - h, 2, a.bh); }
 }
+const FARM_GROUND = ['#a8d080', '#93b070', '#c8b070', '#e8eef4'];
+const FARM_HILL = [['#c4d8a0', '#a8c88a'], ['#b9c99a', '#a8bd84'], ['#d8b880', '#c8a070'], ['#f0f4f8', '#dfe8f0']];
+const TREE_SEASON = [TREEPAL, TREEPAL, { d: '#8a4a2a', m: '#c8703a', l: '#e8a050', t: '#6b4a2b' }, { d: '#a8b8c0', m: '#dfe8ee', l: '#ffffff', t: '#6b4a2b' }];
+let farmAnim = { x: 0, y: 0, init: false }, farmLabels = [];
+function drawTool(x, y, kind, t, flip) {
+  const s = flip ? -1 : 1;
+  if (kind === 'water') {
+    bx.fillStyle = '#5b8fd6'; bx.fillRect(Math.round(x + s * 5 - (flip ? 8 : 0)), y - 15, 8, 6); bx.fillRect(Math.round(x + s * 12 - (flip ? 3 : 0)), y - 14, 3, 2);
+    if (Math.floor(t * 8) % 2) { bx.fillStyle = '#8cc8ea'; bx.fillRect(Math.round(x + s * 16), y - 11, 1, 3); bx.fillRect(Math.round(x + s * 17), y - 7, 1, 3); }
+  } else {
+    const up = Math.floor(t * 3) % 2; bx.fillStyle = '#8a5a36';
+    for (let i = 0; i < 12; i++) bx.fillRect(Math.round(x + s * (4 + i * (up ? .4 : .9))), Math.round(y - 6 - i * (up ? 1 : .5)), 1, 1);
+    bx.fillStyle = '#a8b0b8'; bx.fillRect(Math.round(x + s * (up ? 9 : 15)) - 1, Math.round(y - (up ? 18 : 12)), 3, 2);
+    if (!up) { bx.fillStyle = '#a0703f'; bx.fillRect(Math.round(x + s * 15), y - 2, 2, 1); }
+  }
+}
 function sceneFarm(a) {
-  const hz = a.cy - 30;
-  sky(a, '#cfe8f0', '#93b070', hz);
-  bx.fillStyle = '#ffe9a8'; bx.fillRect(a.cx + 50, a.cy - a.vh / 2 + 10, 14, 14); bx.fillStyle = '#fff4c8'; bx.fillRect(a.cx + 53, a.cy - a.vh / 2 + 13, 8, 8);
-  for (let i = 0; i < 3; i++) { const cx = ((i * 97 + T * 4) % (a.bw + 40)) - 20; bx.fillStyle = '#fff'; bx.fillRect(Math.round(cx), a.cy - a.vh / 2 + 12 + i * 9, 18, 5); bx.fillRect(Math.round(cx) + 4, a.cy - a.vh / 2 + 9 + i * 9, 10, 3); }
-  hills(a, hz - 2, '#b9c99a', 30, 5); hills(a, hz + 6, '#a8bd84', 90, 4);
-  bx.fillStyle = '#93b070'; bx.fillRect(0, hz + 10, a.bw, a.bh);
-  for (let x = -20; x < a.bw; x += 60) spr(bx, SPR.tree, TREEPAL, x + ((x / 60) % 2) * 20, hz - 8, 1);
-  bx.fillStyle = '#93b070'; bx.fillRect(0, hz + 6, a.bw, a.bh);
-  const n = S.farm.plots.length, cols = Math.min(6, n <= 6 ? 3 : 4), rows = Math.ceil(n / cols);
-  const pw = 22, ph = 18, gap = 5;
+  const si = seasonIdx(), hz = Math.round(a.cy - 46), ground = FARM_GROUND[si];
+  farmLabels = [];
+  sky(a, si === 3 ? '#dce6ee' : '#cfe8f0', ground, hz);
+  const top = Math.round(a.cy - a.vh / 2);
+  bx.fillStyle = '#ffe9a8'; bx.fillRect(a.cx + 60, top + 8, 14, 14); bx.fillStyle = '#fff4c8'; bx.fillRect(a.cx + 63, top + 11, 8, 8);
+  for (let i = 0; i < 4; i++) { const cx = Math.round(((i * 97 + T * 4) % (a.bw + 40)) - 20), cy = top + 10 + i * 8; bx.fillStyle = '#fff'; bx.fillRect(cx, cy, 18, 5); bx.fillRect(cx + 4, cy - 3, 10, 3); }
+  for (let i = 0; i < 3; i++) { const bxp = Math.round(((i * 140 + T * 18) % (a.bw + 60)) - 30), byp = top + 30 + i * 5 + Math.round(Math.sin(T * 3 + i) * 2); bx.fillStyle = '#4a3220'; bx.fillRect(bxp, byp, 2, 1); bx.fillRect(bxp + 3, byp, 2, 1); bx.fillRect(bxp + 2, byp + 1, 1, 1); }
+  hills(a, hz - 4, FARM_HILL[si][0], 30, 5); hills(a, hz + 2, FARM_HILL[si][1], 90, 4);
+  for (let x = -20, i = 0; x < a.bw + 20; x += 22, i++) spr(bx, i % 3 === 0 ? SPR.pine : SPR.tree, TREE_SEASON[si], x + (i * 7) % 9, hz - 10 + (i * 3) % 5, 1);
+  bx.fillStyle = ground; bx.fillRect(0, hz + 3, a.bw, a.bh);
+  for (let i = 0; i < 80; i++) { bx.fillStyle = si === 3 ? '#d0dbe4' : shade(ground, .88); bx.fillRect((i * 53) % a.bw, hz + 6 + (i * 37) % (a.bh - hz), 2, 1); }
+  /* barn and silo */
+  const bl = Math.max(2, Math.round(a.cx - a.vw / 2) + 4), by0 = hz - 8;
+  bx.fillStyle = '#9aa3ad'; bx.fillRect(bl + 42, by0 - 18, 12, 34); bx.fillStyle = '#b8c0c8'; bx.fillRect(bl + 42, by0 - 22, 12, 5); bx.fillStyle = '#7a838c'; for (let i = 0; i < 4; i++) bx.fillRect(bl + 42, by0 - 12 + i * 8, 12, 1);
+  bx.fillStyle = '#b9473b'; bx.fillRect(bl, by0, 40, 24); bx.fillStyle = '#7a5232'; bx.fillRect(bl - 3, by0 - 6, 46, 7); bx.fillRect(bl + 3, by0 - 11, 34, 6); bx.fillRect(bl + 10, by0 - 14, 20, 4);
+  bx.fillStyle = '#5e3a22'; bx.fillRect(bl + 13, by0 + 8, 14, 16); bx.fillStyle = '#e8d2a6'; for (let i = 0; i < 14; i++) { bx.fillRect(bl + 13 + i, by0 + 8 + i, 1, 1); bx.fillRect(bl + 26 - i, by0 + 8 + i, 1, 1); }
+  bx.fillStyle = '#fbf1dc'; bx.fillRect(bl + 16, by0 - 3, 8, 4);
+  /* back field rows */
+  for (let r = 0; r < 3; r++) {
+    const y = hz + 10 + r * 8; bx.fillStyle = si === 3 ? '#c8d4de' : '#8a5a36'; bx.fillRect(bl + 58, y, a.bw, 5); bx.fillStyle = si === 3 ? '#b0bcc8' : '#7a4e2e'; bx.fillRect(bl + 58, y + 4, a.bw, 1);
+    for (let x = bl + 60 + (r * 5) % 12; x < a.bw; x += 12) { bx.fillStyle = si === 3 ? '#ffffff' : si === 2 ? '#d08a3a' : '#4f9a3a'; bx.fillRect(x, y - 1, 2, 2); bx.fillRect(x + 1, y - 2, 1, 1); }
+  }
+  /* my plots */
+  const n = S.farm.plots.length, cols = n <= 6 ? 3 : 4, rows = Math.ceil(n / cols), pw = 22, ph = 18, gap = 5;
   const gw = cols * pw + (cols - 1) * gap, gh = rows * ph + (rows - 1) * gap;
-  const gx = Math.round(a.cx - gw / 2 - 8), gy = Math.round(Math.max(hz + 12, a.cy - gh / 2 + 10));
-  bx.fillStyle = '#7a5232'; bx.fillRect(gx - 4, gy - 4, gw + 8, gh + 8);
+  const gx = Math.round(a.cx - gw / 2), gy = Math.round(hz + 40);
+  bx.fillStyle = '#6b4a2b'; bx.fillRect(gx - 5, gy - 5, gw + 10, gh + 10); bx.fillStyle = '#7a5232'; bx.fillRect(gx - 4, gy - 4, gw + 8, gh + 8);
+  const spots = [];
   for (let i = 0; i < n; i++) {
     const c = i % cols, r = Math.floor(i / cols), x = gx + c * (pw + gap), y = gy + r * (ph + gap);
     bx.fillStyle = '#8a5a36'; bx.fillRect(x, y, pw, ph); bx.fillStyle = '#7a4e2e'; bx.fillRect(x, y + 6, pw, 1); bx.fillRect(x, y + 12, pw, 1);
+    bx.fillStyle = '#a0703f'; bx.fillRect(x + 3, y + 2, 2, 1); bx.fillRect(x + 15, y + 9, 2, 1);
     const p = S.farm.plots[i];
     if (p.crop) {
       drawCrop(bx, p, x + pw / 2, y + ph - 2, 2);
       const k = Math.min(1, p.g / CROPS[p.crop].min);
       if (k < 1) { bx.fillStyle = '#5e3a22'; bx.fillRect(x + 2, y + ph - 3, pw - 4, 2); bx.fillStyle = '#c8f0a0'; bx.fillRect(x + 2, y + ph - 3, Math.round((pw - 4) * k), 2); }
     } else if (Math.floor(T * 2) % 2 === 0) { bx.fillStyle = '#a0703f'; bx.fillRect(x + pw / 2 - 1, y + ph / 2 - 1, 2, 2); }
+    spots.push({ x: x + pw + 4, y: y + ph, crop: !!p.crop });
     sceneHits.push({ r: [x, y - 10, pw, ph + 10], fn: (sx, sy) => plotTap(i, sx, sy) });
   }
+  /* scarecrow and pond */
+  const scx = Math.min(a.bw - 16, gx + gw + 46), scy = gy + 4;
+  bx.fillStyle = '#6b4a2b'; bx.fillRect(scx, scy - 22, 2, 28); bx.fillRect(scx - 9, scy - 14, 20, 2);
+  bx.fillStyle = '#5b8fd6'; bx.fillRect(scx - 4, scy - 15, 10, 10); bx.fillStyle = '#f2d26b'; bx.fillRect(scx - 3, scy - 22, 8, 7); bx.fillStyle = '#e8c66a'; bx.fillRect(scx - 6, scy - 24, 14, 3);
+  bx.fillStyle = '#2b2118'; bx.fillRect(scx - 1, scy - 20, 1, 1); bx.fillRect(scx + 2, scy - 20, 1, 1);
+  const px0 = Math.max(4, gx - 70), py0 = gy + gh - 6;
+  bx.fillStyle = si === 3 ? '#cfe6f4' : '#5aa6d6'; bx.fillRect(px0, py0, 36, 14); bx.fillRect(px0 + 3, py0 - 2, 30, 18);
+  if (si !== 3) { bx.fillStyle = '#8cc8ea'; bx.fillRect(px0 + 6 + Math.round(Math.sin(T) * 2), py0 + 5, 8, 1); bx.fillStyle = '#4f9a3a'; bx.fillRect(px0 + 22, py0 + 8, 5, 3); bx.fillStyle = '#f4a6b8'; bx.fillRect(px0 + 24, py0 + 8, 1, 1); }
+  for (let i = 0; i < 18; i++) { const fx = (i * 41 + 7) % a.bw, fy = gy + gh + 22 + (i * 13) % 30; if (fx > gx - 6 && fx < gx + gw + 6) continue; bx.fillStyle = ['#f4a6b8', '#fff4e4', '#f2c14e', '#a98be0'][i % 4]; bx.fillRect(fx, fy, 2, 2); bx.fillStyle = '#4f8a3a'; bx.fillRect(fx, fy + 2, 1, 2); }
+  /* friends in the same server */
+  const mates = farmMates().slice(0, 8);
+  const mspots = [[gx - 26, hz + 30], [gx + gw + 24, hz + 30], [gx - 40, gy + 26], [gx + gw + 22, gy + gh + 2], [gx + 10, gy + gh + 26], [gx + gw - 10, gy + gh + 26], [gx - 56, hz + 22], [gx + gw + 60, gy + 30]];
+  mates.forEach((o, i) => {
+    const [mx, my] = mspots[i], work = o.focus;
+    const bob = work ? Math.round(Math.sin(T * 6 + i) * 1) : 0;
+    drawChar(bx, o.ch, mx, my, 1, T + i, { walk: work && Math.floor(T + i) % 4 === 0, flip: i % 2 === 1, hat: o.hat, fit: o.fit });
+    if (work) drawTool(mx, my + bob, i % 2 ? 'water' : 'hoe', T + i, i % 2 === 1);
+    if (o.pet && SPR[o.pet.type]) drawPet(bx, o.pet.type, o.pet.evo, mx + (i % 2 ? 10 : -10), my + 2, 1, T + i, i % 2 === 1);
+    farmLabels.push({ x: mx, y: my - 18, by: my, name: o.name, status: o.focus && o.status ? o.status : null });
+  });
+  /* me */
   if (S.char) {
-    const walk = F.running && !F.away;
-    drawChar(bx, S.char, gx + gw + 18, gy + gh + 2, 2, T, { hat: S.hat, fit: S.outfit });
-    if (walk) { const wy = gy + gh - 30 + Math.round(Math.sin(T * 4) * 1); bx.fillStyle = '#5b8fd6'; bx.fillRect(gx + gw + 4, wy, 8, 6); bx.fillRect(gx + gw + 1, wy - 2, 3, 2); if (Math.floor(T * 8) % 2) { bx.fillStyle = '#8cc8ea'; bx.fillRect(gx + gw, wy + 3, 1, 3); } }
-    if (F.running && F.away) spr(bx, SPR.zzz, EMOPAL, gx + gw + 24, gy + gh - 36, 1);
+    const working = F.running && !F.away && (F.place || 'farm') === 'farm';
+    let tx = gx + gw + 18, ty = gy + gh + 2, tool = null, flip = false;
+    if (working && spots.length) { const sp = spots[Math.floor(T / 2.6) % spots.length]; tx = sp.x; ty = sp.y; tool = sp.crop ? 'water' : 'hoe'; flip = true; }
+    if (!farmAnim.init) { farmAnim = { x: tx, y: ty, init: true }; }
+    const mv = Math.hypot(tx - farmAnim.x, ty - farmAnim.y) > 1;
+    farmAnim.x += (tx - farmAnim.x) * .08; farmAnim.y += (ty - farmAnim.y) * .08;
+    const fx = Math.round(farmAnim.x), fy = Math.round(farmAnim.y), u = 2;
+    const ap = activePet(); if (ap) drawPet(bx, ap.type, ap.evo, fx + 14, fy + 2, 1, T, true);
+    drawChar(bx, S.char, fx, fy, u === 2 && mv ? 1 : 1, T, { walk: mv, flip, hat: S.hat, fit: S.outfit });
+    if (tool && !mv) drawTool(fx, fy, tool, T, flip);
+    if (F.running && F.away) spr(bx, SPR.zzz, EMOPAL, fx + 6, fy - 26, 1);
+    farmLabels.push({ x: fx, y: fy - 18, by: fy, me: true, name: S.char.name, status: F.running && S.status ? S.status : null });
   }
-  for (let x = 0; x < a.bw; x += 10) { bx.fillStyle = '#c9a46e'; bx.fillRect(x, gy + gh + 14, 2, 10); }
-  bx.fillStyle = '#c9a46e'; bx.fillRect(0, gy + gh + 16, a.bw, 2); bx.fillRect(0, gy + gh + 21, a.bw, 2);
+  /* front fence */
+  const fy0 = Math.min(a.bh - 12, gy + gh + 56);
+  for (let x = 0; x < a.bw; x += 10) { bx.fillStyle = '#c9a46e'; bx.fillRect(x, fy0, 2, 10); bx.fillStyle = '#a8844e'; bx.fillRect(x + 1, fy0, 1, 10); }
+  bx.fillStyle = '#c9a46e'; bx.fillRect(0, fy0 + 2, a.bw, 2); bx.fillRect(0, fy0 + 7, a.bw, 2);
+  const tint = SEASONS[si].tint; if (tint && si !== 3) { bx.fillStyle = tint; bx.fillRect(0, 0, a.bw, a.bh); }
+}
+function farmLabelsDraw() {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = "13px 'Pixelify Sans', monospace";
+  ctx.fillStyle = 'rgba(43,33,24,.75)'; const sv = 'Farm server ' + S.farmServer + (NET.on ? '' : ' (sign in to farm with friends)'); const sw = ctx.measureText(sv).width + 14;
+  ctx.fillRect(view.x + 10, view.y + view.h - 26, sw, 20); ctx.fillStyle = '#fbf1dc'; ctx.textAlign = 'left'; ctx.fillText(sv, view.x + 17, view.y + view.h - 16); ctx.textAlign = 'center';
+  for (const l of farmLabels) {
+    const sx = l.x * SC, sy = l.y * SC;
+    if (!l.me) { const w = ctx.measureText(l.name).width + 8; ctx.fillStyle = 'rgba(43,33,24,.75)'; ctx.fillRect(sx - w / 2, l.by * SC + 3, w, 16); ctx.fillStyle = '#fbf1dc'; ctx.fillText(l.name, sx, l.by * SC + 11); }
+    if (l.status) {
+      const t = l.status, w = Math.min(ctx.measureText(t).width + 14, 200);
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#4a3220'; ctx.lineWidth = 2;
+      ctx.fillRect(sx - w / 2, sy - 26, w, 20); ctx.strokeRect(sx - w / 2, sy - 26, w, 20); ctx.fillRect(sx - 3, sy - 7, 6, 4);
+      ctx.fillStyle = '#4a3220'; ctx.fillText(t, sx, sy - 16, w - 8);
+    }
+  }
 }
 function sceneArena(a) {
   sky(a, '#4a4f56', '#d8c8a8', a.cy + 10);
@@ -1382,6 +1536,7 @@ function sceneTap(sx, sy) {
   for (const h of sceneHits) { const r = h.r; if (lx >= r[0] && lx < r[0] + r[2] && ly >= r[1] && ly < r[1] + r[3]) { h.fn(sx, sy); return; } }
 }
 function sceneLabels() {
+  if (scene === 'farm') return farmLabelsDraw();
   if (scene !== 'arena') return;
   const b = allBosses().find(x => x.id === selBoss); if (!b) return;
   const a = sceneArea();
@@ -1398,6 +1553,7 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now; T += dt;
   updatePlayer(dt); updateFocus(dt); NET.tick && NET.tick(dt);
+  if (mode === 'scene' && scene === 'dock') fishTick(dt);
   bx.imageSmoothingEnabled = false;
   let info = null;
   if (mode === 'map' || mode === 'zoom') info = drawMap();
@@ -1418,6 +1574,7 @@ function frame(now) {
     ctx.drawImage(bf, 0, 0, bf.width * SC * DPR, bf.height * SC * DPR);
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     if (mode === 'map' && info) labelsMap(info); else if (mode === 'adv' && A) advOverlayUI(); else if (mode === 'scene') sceneLabels();
+    if (mode === 'map' || (mode === 'scene' && OUTDOOR[scene])) drawWeather(weatherNow());
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (fadeA > 0) { ctx.fillStyle = 'rgba(43,33,24,' + fadeA + ')'; ctx.fillRect(0, 0, cv.width, cv.height); fadeA = Math.max(0, fadeA - dt * 3); }
   }
@@ -1432,31 +1589,41 @@ function frame(now) {
 /* ---------- online (Firebase) ---------- */
 const NET = { on: false };
 function otherAt(wx, wy) { for (const o of (NET.others ? NET.others() : [])) if (Math.abs(o.x - wx) < 8 && wy < o.y + 2 && wy > o.y - 16) return o; return null; }
+function isFresh(s) { return !s.char || ((s.lvl || 1) <= 1 && (s.xp || 0) < 20 && (s.focusTotal || 0) < 5 && (s.coins || 0) < 20 && !(s.quests || []).length); }
+function chooseSave(rs) {
+  return new Promise(res => {
+    const d = x => 'Level ' + (x.lvl || 1) + ', ' + (x.coins || 0) + ' coins, ' + fmtMin(x.focusTotal || 0) + ' focused';
+    overlay('<h2 style="margin:0 0 6px">Two saves found</h2><p>This device has a different save than your account. Which one do you want to keep? The other one will be replaced.</p>' +
+      '<div class="card"><div>Account save</div><div class="muted tiny">' + d(rs) + '</div><button class="btn g sm" id="csC" style="margin-top:6px">Keep account save</button></div>' +
+      '<div class="card"><div>This device</div><div class="muted tiny">' + d(S) + '</div><button class="btn sm" id="csL" style="margin-top:6px">Keep this device</button></div>');
+    $('#csC').onclick = () => { closeOverlay(); res('cloud'); }; $('#csL').onclick = () => { closeOverlay(); res('local'); };
+  });
+}
 async function initOnline() {
   if (!FIREBASE_CONFIG) return;
   let A, AU, D;
   try { [A, AU, D] = await Promise.all([import(GS + 'firebase-app.js'), import(GS + 'firebase-auth.js'), import(GS + 'firebase-database.js')]); }
   catch (e) { toast('Could not load online features', 1); return; }
   const app = A.initializeApp(FIREBASE_CONFIG), auth = AU.getAuth(app), db = D.getDatabase(app);
-  const { ref, set, update, get, remove, onValue, onDisconnect, runTransaction, serverTimestamp, increment } = D;
+  const { ref, set, update, get, remove, onValue, onDisconnect, runTransaction, serverTimestamp, push, onChildAdded } = D;
   const R = p => ref(db, p);
   let me = null, subs = [], fr = {}, reqs = {}, teams = {}, groups = {}, myGroup = null, lastPos = 0, others = {};
-  const unsubAll = () => { subs.forEach(f => f()); subs = []; for (const k in fr) fr[k].off.forEach(f => f()); fr = {}; for (const k in teams) teams[k].off(); teams = {}; for (const k in groups) groups[k].off(); groups = {}; };
+  const unsubAll = () => { subs.forEach(f => f()); subs = []; for (const k in fr) fr[k].off.forEach(f => f()); fr = {}; for (const k in teams) teams[k].off(); teams = {}; for (const k in groups) groups[k].off(); groups = {}; for (const k in tradeOffs) tradeOffs[k](); tradeOffs = {}; trades = {}; };
   NET.signIn = async () => { try { await AU.signInWithPopup(auth, new AU.GoogleAuthProvider()); } catch (e) { if (e.code !== 'auth/popup-closed-by-user') toast('Sign in failed: ' + esc(e.code || e.message), 1); } };
   NET.signOut = async () => { if (me) await remove(R('town/' + me)); await AU.signOut(auth); };
   NET.pushSave = () => { if (me) set(R('users/' + me + '/save'), { data: JSON.stringify(S), updated: S.updated }).catch(() => {}); };
-  NET.pubProfile = () => { if (me && S.char) update(R('pub/' + me), { name: S.char.name, char: S.char, hat: S.hat || null }); };
+  NET.pubProfile = () => { if (me && S.char) update(R('pub/' + me), { name: S.char.name, char: S.char, hat: S.hat || null, title: S.title || null }); };
   NET.weekMin = () => { if (me) set(R('pub/' + me + '/week'), { k: S.week.k, min: S.week.min }); };
   NET.moved = (force) => {
     if (!me || !S.char) return;
     const now = performance.now(); if (!force && now - lastPos < 350) return; lastPos = now;
-    update(R('town/' + me), { x: Math.round(P.x), y: Math.round(P.y), walk: P.walking, flip: P.flip, name: S.char.name, char: S.char, hat: S.hat || null, focus: F.running, group: myGroup || null, pet: activePet() ? { type: activePet().type, evo: activePet().evo } : null, fit: S.outfit || null, scene: mode === 'scene' ? scene : null, t: serverTimestamp() });
+    update(R('town/' + me), { x: Math.round(P.x), y: Math.round(P.y), walk: P.walking, flip: P.flip, name: S.char.name, char: S.char, hat: S.hat || null, focus: F.running, group: myGroup || null, pet: activePet() ? { type: activePet().type, evo: activePet().evo } : null, fit: S.outfit || null, scene: mode === 'scene' ? scene : null, server: S.farmServer || 1, status: F.running && S.status ? S.status : null, title: S.title || null, t: serverTimestamp() });
   };
   NET.emote = k => { if (me) update(R('town/' + me), { emote: k, et: serverTimestamp() }); };
   NET.chat = text => { if (me) update(R('town/' + me), { chat: text, ct: serverTimestamp() }); };
   NET.focusState = on => { if (me) update(R('town/' + me), { focus: on }); };
   NET.others = () => Object.values(others);
-  NET.friendList = () => Object.keys(fr).filter(k => fr[k].mutual).map(k => ({ uid: k, name: (fr[k].pub && fr[k].pub.name) || 'Friend', online: !!fr[k].town, focus: fr[k].town && fr[k].town.focus }));
+  NET.friendList = () => Object.keys(fr).filter(k => fr[k].mutual).map(k => ({ uid: k, name: (fr[k].pub && fr[k].pub.name) || 'Friend', online: !!fr[k].town, focus: fr[k].town && fr[k].town.focus, status: fr[k].town && fr[k].town.status }));
   NET.requests = () => Object.keys(reqs).filter(k => !(fr[k] && fr[k].mine)).map(k => ({ uid: k, name: reqs[k] }));
   NET.leaderboard = () => {
     const wk = weekKey(), rows = [{ name: S.char ? S.char.name : 'You', char: S.char, hat: S.hat, min: weekMin(), me: true }];
@@ -1540,7 +1707,7 @@ async function initOnline() {
   function townUpdate(fid, v) {
     if (!v) { delete others[fid]; return; }
     const o = others[fid] || (others[fid] = { uid: fid, x: v.x, y: v.y, tx: v.x, ty: v.y });
-    o.tx = v.x; o.ty = v.y; o.ch = v.char || { type: 'slime', color: '#7ad08a' }; o.hat = v.hat; o.name = v.name || 'Friend'; o.flip = v.flip; o.focus = v.focus; o.pet = v.pet || null; o.fit = v.fit || null;
+    o.tx = v.x; o.ty = v.y; o.ch = v.char || { type: 'slime', color: '#7ad08a' }; o.hat = v.hat; o.name = v.name || 'Friend'; o.flip = v.flip; o.focus = v.focus; o.pet = v.pet || null; o.fit = v.fit || null; o.server = v.server || 1; o.inFarm = v.scene === 'farm'; o.status = v.focus ? v.status || null : null; o.title = v.title || null; const hadMedia = JSON.stringify(o.media || null); o.media = v.media || null; if (JSON.stringify(o.media) !== hadMedia) onFriendMedia(o);
     if (v.scene && AREAS[v.scene]) { const n = NODES[AREAS[v.scene].node]; o.tx = n[0]; o.ty = n[1]; }
     if (v.et && v.et !== o.etRaw) { o.etRaw = v.et; if (o.seen) o.emote = { k: v.emote, t: performance.now() }; }
     if (v.ct && v.ct !== o.ctRaw) { o.ctRaw = v.ct; if (o.seen) o.chat = { text: filterChat(v.chat || ''), t: performance.now() }; }
@@ -1558,7 +1725,82 @@ async function initOnline() {
     }, () => {}));
   }
   let socialT = 0;
-  function refreshSocial() { clearTimeout(socialT); socialT = setTimeout(() => { if (mode === 'scene' && (scene === 'hall' || scene === 'farm') && !document.activeElement.matches('input')) renderPanel(); }, 120); }
+  function refreshSocial() { clearTimeout(socialT); socialT = setTimeout(() => { try { raidCheck(); } catch (e) {} if (mode === 'scene' && (scene === 'hall' || scene === 'farm') && !document.activeElement.matches('input')) renderPanel(); }, 120); }
+  /* trades */
+  let trades = {}, tradeOffs = {}; const tradeSeen = {};
+  NET.tradeList = () => Object.values(trades).filter(t => t && t.status === 'open');
+  NET.me = () => me;
+  NET.sendTrade = async (fid, fname, give, want) => {
+    const tid = uid8() + uid8();
+    takeBundle(give); save();
+    try {
+      await set(R('trades/' + tid), { id: tid, from: me, to: fid, fromName: S.char ? S.char.name : 'Friend', toName: fname, give, want, status: 'open', t: serverTimestamp() });
+      await set(R('tradeIdx/' + me + '/' + tid), true); await set(R('tradeIdx/' + fid + '/' + tid), true);
+    } catch (e) { putBundle(give); save(); throw e; }
+  };
+  NET.acceptTrade = async tid => {
+    const t = trades[tid]; if (!t || t.to !== me) return;
+    if (!hasBundle(t.want || {})) { toast('You do not have what they asked for', 1); return; }
+    const res = await runTransaction(R('trades/' + tid + '/status'), v => v === 'open' ? 'accepted' : undefined);
+    if (!res.committed) { toast('That offer is no longer open', 1); return; }
+    takeBundle(t.want || {}); putBundle(t.give || {}); S.claimed['tr' + tid] = 1; cnt('trades'); save(); toast('Trade done'); renderPanel();
+  };
+  NET.declineTrade = async tid => { await runTransaction(R('trades/' + tid + '/status'), v => v === 'open' ? 'declined' : undefined); };
+  function watchTrade(tid) {
+    if (tradeOffs[tid]) return;
+    tradeOffs[tid] = onValue(R('trades/' + tid), s => {
+      const t = s.val(); trades[tid] = t; if (!t) return;
+      if (t.from === me && !S.claimed['tr' + tid]) {
+        if (t.status === 'accepted') { putBundle(t.want || {}); S.claimed['tr' + tid] = 1; cnt('trades'); save(); toast(esc(t.toName) + ' accepted your trade'); update(R('trades/' + tid), { status: 'done' }); }
+        else if (t.status === 'declined') { putBundle(t.give || {}); S.claimed['tr' + tid] = 1; save(); toast('Your trade with ' + esc(t.toName) + ' was closed and your items came back'); update(R('trades/' + tid), { status: 'closed' }); }
+      }
+      if (t.to === me && t.status === 'open' && !tradeSeen[tid]) { tradeSeen[tid] = 1; toast(esc(t.fromName) + ' sent you a trade offer. Check the friends hall.'); }
+      refreshSocial();
+    }, () => {});
+  }
+  /* raid */
+  NET.raidPub = () => { if (me && S.raid) set(R('pub/' + me + '/raid'), { k: S.raid.k, dmg: S.raid.dmg }); };
+  NET.raidFriends = k => { const out = []; for (const id in fr) { const p = fr[id].pub; if (fr[id].mutual && p && p.raid && p.raid.k === k && p.raid.dmg > 0) out.push({ name: p.name, dmg: p.raid.dmg }); } return out; };
+  /* shared media and screen */
+  NET.timeOffset = 0;
+  NET.mediaPub = st => { if (!me) return; update(R('town/' + me), { media: st ? Object.assign({}, st, { at: serverTimestamp() }) : null }); };
+  let hostStream = null, hostPcs = {}, hostOff = null, viewPc = null, viewOffs = [];
+  const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] };
+  NET.screenHost = stream => {
+    hostStream = stream; NET.mediaPub({ kind: 'screen' });
+    remove(R('rtc/' + me));
+    hostOff = onChildAdded(R('rtc/' + me), async snap => {
+      const viewer = snap.key, base = 'rtc/' + me + '/' + viewer;
+      const pc = new RTCPeerConnection(ICE); hostPcs[viewer] = pc;
+      stream.getTracks().forEach(tr => pc.addTrack(tr, stream));
+      pc.onicecandidate = e => { if (e.candidate) push(R(base + '/hc'), e.candidate.toJSON()); };
+      const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
+      await update(R(base), { offer: { type: offer.type, sdp: offer.sdp } });
+      const o1 = onValue(R(base + '/answer'), async a => { const v = a.val(); if (v && !pc.currentRemoteDescription) { try { await pc.setRemoteDescription(v); } catch (e) {} } });
+      const o2 = onChildAdded(R(base + '/vc'), c => { try { pc.addIceCandidate(c.val()); } catch (e) {} });
+      pc.offs = [o1, o2];
+    });
+  };
+  NET.screenStop = () => {
+    if (hostOff) { hostOff(); hostOff = null; }
+    for (const k in hostPcs) { (hostPcs[k].offs || []).forEach(f => f()); hostPcs[k].close(); } hostPcs = {}; hostStream = null;
+    if (me) { remove(R('rtc/' + me)); NET.mediaPub(null); }
+  };
+  NET.viewScreen = async (host, onStream) => {
+    NET.stopViewing();
+    const base = 'rtc/' + host + '/' + me;
+    await set(R(base), { req: true });
+    viewPc = new RTCPeerConnection(ICE); viewPc.host = host;
+    viewPc.ontrack = e => onStream(e.streams[0]);
+    viewPc.onicecandidate = e => { if (e.candidate) push(R(base + '/vc'), e.candidate.toJSON()); };
+    viewOffs.push(onValue(R(base + '/offer'), async s => {
+      const o = s.val(); if (!o || !viewPc || viewPc.currentRemoteDescription) return;
+      await viewPc.setRemoteDescription(o); const ans = await viewPc.createAnswer(); await viewPc.setLocalDescription(ans);
+      await update(R(base), { answer: { type: ans.type, sdp: ans.sdp } });
+    }));
+    viewOffs.push(onChildAdded(R(base + '/hc'), c => { try { viewPc && viewPc.addIceCandidate(c.val()); } catch (e) {} }));
+  };
+  NET.stopViewing = () => { viewOffs.forEach(f => f()); viewOffs = []; if (viewPc) { const h = viewPc.host; viewPc.close(); viewPc = null; if (me && h) remove(R('rtc/' + h + '/' + me)); } };
   AU.onAuthStateChanged(auth, async u => {
     unsubAll(); others = {};
     if (!u) { me = null; NET.on = false; NET.code = null; bottomBar(); renderPanel(); return; }
@@ -1566,9 +1808,11 @@ async function initOnline() {
     try {
       const snap = await get(R('users/' + me + '/save'));
       const rv = snap.val();
-      if (rv && rv.data && (S.owner !== me || rv.updated > (S.updated || 0))) {
+      if (rv && rv.data) {
         const rs = JSON.parse(rv.data);
-        if (S.owner === me || !S.char || rv.updated > (S.updated || 0)) { S = rs; migrate(); }
+        if (S.owner === me) { if (rv.updated > (S.updated || 0)) { S = rs; migrate(); } }
+        else if (isFresh(S) || !rs.char) { if (rs.char) { S = rs; migrate(); } }
+        else if (await chooseSave(rs) === 'cloud') { S = rs; migrate(); }
       }
       S.owner = me; save(); NET.pushSave();
       let code = (await get(R('pub/' + me + '/code'))).val();
@@ -1583,6 +1827,9 @@ async function initOnline() {
       subs.push(onValue(R('friends/' + me), s => { const v = s.val() || {}; for (const k in v) watchFriend(k); for (const k in fr) if (!v[k]) { fr[k].off.forEach(f => f()); delete fr[k]; delete others[k]; } refreshSocial(); }));
       subs.push(onValue(R('inbox/' + me), s => { const v = s.val() || {}; for (const k in v) if (!reqs[k] && !(fr[k])) toast(esc(v[k]) + ' wants to be friends. Visit the friends hall.'); reqs = v; refreshSocial(); }));
       subs.push(onValue(R('teamIdx/' + me), s => { const v = s.val() || {}; for (const k in v) watchTeam(k); }));
+      subs.push(onValue(R('tradeIdx/' + me), s => { const v = s.val() || {}; for (const k in v) watchTrade(k); }));
+      subs.push(onValue(R('.info/serverTimeOffset'), s => { NET.timeOffset = s.val() || 0; }));
+      NET.raidPub();
       subs.push(onValue(R('.info/connected'), s => { if (s.val()) { onDisconnect(tr).remove(); NET.moved(true); } }));
       hud(); bottomBar(); renderPanel(); toast('Signed in as ' + esc(S.char ? S.char.name : u.displayName || 'you'));
       if (!S.char) charEditor(true);
@@ -1593,9 +1840,9 @@ async function initOnline() {
 
 /* ---------- levels ---------- */
 const xpNeed = l => 40 + l * 30;
-const maxHp = () => 30 + S.lvl * 6;
+const maxHp = () => 30 + S.lvl * 6 + (S.train ? S.train.tough * 6 : 0) + skr('skin') * 10;
 function addXp(n) {
-  if (!n) return;
+  if (!n) return; n = Math.round(n * (1 + .1 * skr('learner')));
   S.xp += n; let up = false;
   while (S.xp >= xpNeed(S.lvl)) { S.xp -= xpNeed(S.lvl); S.lvl++; up = true; }
   if (up) { toast('Level up! You are now level ' + S.lvl); if (A && A.p) A.p.hp = maxHp(); }
@@ -1667,19 +1914,19 @@ function drawPet(ctx, type, evo, cx, by, u, t, flip) {
 }
 function petURL(type, evo) { const g = SPR[type]; return sprURL('pet' + type + evo, g, petPal(type, evo), 4); }
 function activePet() { return S.pets.find(p => p.id === S.pet) || null; }
-function petHappy(p) { return Math.max(0, Math.round(p.h - 25 * Math.max(0, daysBetween(p.hd, dayKey())))); }
+function petHappy(p) { return Math.max(0, Math.round(p.h - Math.max(5, 25 - 5 * skr('snack')) * Math.max(0, daysBetween(p.hd, dayKey())))); }
 function feedPet(p, amt) { p.h = Math.min(100, petHappy(p) + amt); p.hd = dayKey(); save(); }
-function petDmg(p) { return (2 + p.lvl * 1.5) * (p.evo ? 1.5 : 1) * (PETS[p.type].rare ? 1.3 : 1) * (petHappy(p) < 30 ? .5 : 1); }
+function petDmg(p) { return (2 + p.lvl * 1.5) * (p.evo ? 1.5 : 1) * (PETS[p.type].rare ? 1.3 : 1) * (petHappy(p) < 30 ? .5 : 1) * (1 + .15 * skr('friend')); }
 const petNeed = l => 15 + l * 10;
 function hatch(egg) {
   const pool = Object.keys(PETS).filter(k => !!PETS[k].rare === !!egg.rare);
   const type = pool[Math.floor(Math.random() * pool.length)];
   const p = { id: uid8(), type, name: PETS[type].n, lvl: 1, xp: 0, h: 80, hd: dayKey(), evo: 0 };
-  S.pets.push(p); if (!S.pet) S.pet = p.id;
+  S.pets.push(p); if (!S.pet) S.pet = p.id; found('pet:' + type);
   setTimeout(() => { overlay('<h2 style="margin:0 0 6px">Your egg hatched</h2><div style="text-align:center"><img src="' + petURL(type, 0) + '" width="96" style="image-rendering:pixelated" alt=""></div><p>You got a ' + PETS[type].n.toLowerCase() + '. Find it in the farm barn.</p><div class="row" style="justify-content:flex-end"><button class="btn g" id="okH">Yay</button></div>'); $('#okH').onclick = closeOverlay; }, 300);
 }
 function petFocusMinute() {
-  for (const e of S.eggs.slice()) { e.prog++; if (e.prog >= e.need) { S.eggs = S.eggs.filter(x => x !== e); hatch(e); } }
+  for (const e of S.eggs.slice()) { e.prog += 1 + .25 * skr('warmer'); if (e.prog >= e.need) { S.eggs = S.eggs.filter(x => x !== e); hatch(e); } }
   const p = activePet(); if (!p) return;
   p.xp++;
   while (p.xp >= petNeed(p.lvl)) { p.xp -= petNeed(p.lvl); p.lvl++; if (p.lvl === 5 && !p.evo) { p.evo = 1; toast(esc(p.name) + ' evolved!'); } else toast(esc(p.name) + ' grew to level ' + p.lvl); }
@@ -1708,7 +1955,7 @@ function cook(k) {
   if (canCook(k)) return;
   const r = RECIPES[k];
   for (const i in r.need) S.farm.basket[i] -= r.need[i];
-  S.meals[k] = (S.meals[k] || 0) + 1; save(); toast('Cooked ' + r.n.toLowerCase());
+  S.meals[k] = (S.meals[k] || 0) + 1; cnt('meals'); save(); toast('Cooked ' + r.n.toLowerCase());
 }
 function mealEffectText(r) {
   const out = [];
@@ -1726,7 +1973,8 @@ function openBackpack() {
   let h = '<div class="row" style="gap:12px"><img src="' + charURL(S.char, S.hat, 4, S.outfit) + '" width="64" style="image-rendering:pixelated;background:#a9d47a;border:3px solid var(--wood2);border-radius:8px" alt="">' +
     '<div class="grow"><div style="font-size:20px">' + esc(S.char.name) + '</div><div class="muted">Level ' + S.lvl + '. Health ' + maxHp() + '</div>' +
     '<div class="bar" style="margin-top:4px;height:12px"><i style="width:' + Math.round(S.xp / xpNeed(S.lvl) * 100) + '%;background:#6bb36b"></i></div><div class="muted tiny">' + S.xp + ' of ' + xpNeed(S.lvl) + ' XP</div></div></div>';
-  h += '<div class="row" style="margin-top:8px"><button class="btn sm" id="bpEdit">Change look</button>' + (mode === 'map' || mode === 'scene' ? '<button class="btn sm" id="bpTour">Replay tour</button>' : '') + '</div>';
+  h += '<div class="row" style="margin-top:8px"><button class="btn sm" id="bpEdit">Change look</button>' + (mode === 'map' || mode === 'scene' ? '<button class="btn sm" id="bpTour">Replay tour</button>' : '') + '</div>' +
+    '<div class="row wrap" style="margin-top:6px"><button class="btn b sm" id="bpSk">Skills (' + skillPoints() + ')</button><button class="btn b sm" id="bpAch">Achievements</button><button class="btn b sm" id="bpCol">Collection</button></div>' + (S.title ? '<div class="muted tiny" style="margin-top:4px">Title: ' + esc(S.title) + '</div>' : '');
   h += '<h3>Equipped</h3><div class="muted">' + esc(w.name) + (w.dmg ? ', ' + w.dmg + ' damage' : '') + '. ' + esc(a.name) + (a.def ? ', ' + a.def + ' defense' : '') + '</div>';
   const items = S.gear.items.slice().sort((x, y) => (x.kind > y.kind ? 1 : -1) || y.tier - x.tier);
   h += '<h3>Gear</h3>' + (items.length ? items.map(it => {
@@ -1742,6 +1990,7 @@ function openBackpack() {
   overlay(h);
   $('#bpX').onclick = closeOverlay;
   $('#bpEdit').onclick = () => charEditor(false);
+  $('#bpSk').onclick = skillTree; $('#bpAch').onclick = achBox; $('#bpCol').onclick = collectionBox;
   const bt = $('#bpTour'); if (bt) bt.onclick = () => { closeOverlay(); startTour(); };
   document.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => { const it = S.gear.items.find(i => i.id === b.dataset.eq); if (it.kind === 'wep') S.gear.wep = it.id; else S.gear.arm = it.id; save(); openBackpack(); });
   document.querySelectorAll('[data-dr]').forEach(b => b.onclick = () => { S.gear.items = S.gear.items.filter(i => i.id !== b.dataset.dr); save(); openBackpack(); });
@@ -1837,7 +2086,7 @@ function genDungeon(n) {
   for (const k of order) {
     if (k === order[0]) continue;
     const r = rooms[k];
-    if (boss && k === far) { const g = makeMob('golem', r.cx * TS + 8, r.cy * TS + 8, n); g.hp *= 1 + n * .08; g.max = g.hp; mobs.push(g); continue; }
+    if (boss && k === far) { const g = makeMob(BOSS_CYCLE[(n / 5 - 1) % 4], r.cx * TS + 8, r.cy * TS + 8, n); g.hp *= 1 + n * .08; g.max = g.hp; mobs.push(g); continue; }
     const c = 1 + Math.floor(Math.random() * Math.min(4, 2 + n / 3));
     for (let i = 0; i < c; i++) mobs.push(makeMob(pool[Math.floor(Math.random() * pool.length)], (r.x + 1 + Math.random() * (r.w - 2)) * TS, (r.y + 1 + Math.random() * (r.h - 2)) * TS, n));
   }
@@ -1884,7 +2133,7 @@ function startAdv(L, loot) {
   if (!L) L = genForest();
   const prev = A;
   A = { L, mc: renderMap(L), p: { x: L.start[0], y: L.start[1], hp: prev ? prev.p.hp : maxHp(), inv: 1, cd: 0, ang: Math.PI / 2, kx: 0, ky: 0, flash: 0 },
-    mobs: L.mobs, shots: [], drops: [], fx: [], nums: [], loot: loot || { coins: 0, items: [] }, pet: null, t: 0, tile: -1, keys: {}, joy: null, atk: null, mouse: null, ate: 0 };
+    mobs: L.mobs, shots: [], drops: [], fx: [], nums: [], clouds: [], loot: loot || { coins: 0, items: [] }, pet: null, t: 0, tile: -1, keys: {}, joy: null, atk: null, mouse: null, ate: 0 };
   const ap = activePet(); if (ap) A.pet = { x: A.p.x - 10, y: A.p.y, cd: 1, p: ap };
   mode = 'adv'; advMode = true; scene = 'forest'; resize(); $('#panel').classList.remove('on'); hud(); advBar(); fadeA = 1;
   if (L.where === 'dun') toast(L.floor % 5 === 0 ? 'Floor ' + L.floor + '. A boss is waiting.' : 'Dungeon floor ' + L.floor);
@@ -1898,7 +2147,7 @@ function lootSummary(l) {
 function grantLoot(l) {
   if (l.coins) addCoins(l.coins);
   for (const it of l.items) {
-    if (it.k === 'ing') S.farm.basket[it.id] = (S.farm.basket[it.id] || 0) + (it.n || 1);
+    if (it.k === 'ing') { S.farm.basket[it.id] = (S.farm.basket[it.id] || 0) + (it.n || 1); found((PARTS[it.id] ? 'part:' : 'ing:') + it.id); }
     else if (it.k === 'gear') S.gear.items.push(it.item);
     else if (it.k === 'egg') S.eggs.push({ id: uid8(), rare: it.rare, need: it.rare ? 40 : 20, prog: 0 });
     else if (it.k === 'seed') S.farm.seeds[it.id] = (S.farm.seeds[it.id] || 0) + 1;
@@ -1941,7 +2190,7 @@ function moveBody(o, dx, dy, r) {
   if (dy) { const ny = o.y + dy, ey = ny + Math.sign(dy) * r; if (!solidAt(o.x - r * .7, ey) && !solidAt(o.x + r * .7, ey)) o.y = ny; }
 }
 function nearestMob(x, y, max) { let best = null, bd = max; for (const m of A.mobs) { const d = Math.hypot(m.x - x, m.y - y); if (d < bd) { bd = d; best = m; } } return best; }
-function wepDmg() { return curWep().dmg * (1 + .06 * (S.lvl - 1)); }
+function wepDmg() { return curWep().dmg * (1 + .06 * (S.lvl - 1)) * (1 + .08 * skr('edge')) * (1 + .05 * S.train.str); }
 function playerAttack() {
   const p = A.p, w = curWep();
   if (A.autoAim) { const t = nearestMob(p.x, p.y, w.type === 'bow' || w.type === 'staff' ? 130 : 60); if (t) p.ang = Math.atan2(t.y - p.y, t.x - p.x); }
@@ -1974,21 +2223,23 @@ function rollGear(f) {
 function rollIng(f) { if (A.L.where === 'dun' && Math.random() < .45) return 'glowberry'; return Math.random() < .5 ? 'mushroom' : 'berry'; }
 function killMob(m) {
   A.mobs = A.mobs.filter(x => x !== m);
-  addXp(m.xp);
-  for (let i = 0; i < 8; i++) A.fx.push({ k: 'puff', x: m.x, y: m.y - 4, vx: rnd(-50, 50), vy: rnd(-60, 10), t: 0, life: .5, c: m.type === 'golem' ? '#9aa3ad' : '#fff4e4' });
-  const f = m.f, R = Math.random;
+  addXp(m.xp); cnt('kills'); found('mob:' + m.type);
+  for (let i = 0; i < 8; i++) A.fx.push({ k: 'puff', x: m.x, y: m.y - 4, vx: rnd(-50, 50), vy: rnd(-60, 10), t: 0, life: .5, c: m.boss ? '#9aa3ad' : '#fff4e4' });
+  const f = m.f, R = Math.random, nose = 1 + .25 * skr('nose'), chick = A.pet && A.pet.p.type === 'chick';
   if (m.boss) {
-    dropAt(m.x, m.y, { k: 'coin', n: 5 }); dropAt(m.x, m.y, { k: 'gear', item: rollGear(f + 3) });
-    if (R() < .3) dropAt(m.x, m.y, { k: 'egg', rare: 1 });
+    dropAt(m.x, m.y, { k: 'coin', n: chick ? 8 : 5 }); dropAt(m.x, m.y, { k: 'gear', item: rollGear(f + 3) });
+    if (R() < .3 * nose) dropAt(m.x, m.y, { k: 'egg', rare: 1 });
     dropAt(m.x, m.y, { k: 'ing', id: 'glowberry', n: 2 });
-    if (A.L.stairs) { tSet(A.L.m, A.L.stairs[0], A.L.stairs[1], 12); A.mc = renderMap(A.L); toast('The boss is down. Stairs appeared.'); }
+    const part = { golem: 'core', batqueen: 'wing', boneking: 'bone', fungal: 'spore' }[m.type]; if (part) dropAt(m.x, m.y, { k: 'ing', id: part, n: m.type === 'golem' ? 1 : 3 });
+    if (A.L.stairs && !A.mobs.some(x => x.boss)) { tSet(A.L.m, A.L.stairs[0], A.L.stairs[1], 12); A.mc = renderMap(A.L); toast('The boss is down. Stairs appeared.'); }
     return;
   }
-  if (R() < .3) dropAt(m.x, m.y, { k: 'coin', n: 1 });
-  if (R() < .15) dropAt(m.x, m.y, { k: 'ing', id: rollIng(f), n: 1 });
-  if (R() < .04) dropAt(m.x, m.y, { k: 'gear', item: rollGear(f) });
-  if (R() < .01) dropAt(m.x, m.y, { k: 'egg', rare: 1 });
-  if (R() < .03) dropAt(m.x, m.y, { k: 'seed', id: f >= 3 && R() < .5 ? 'moonmelon' : 'glowberry' });
+  if (R() < (chick ? .45 : .3)) dropAt(m.x, m.y, { k: 'coin', n: 1 });
+  if (R() < .15 * nose) dropAt(m.x, m.y, { k: 'ing', id: rollIng(f), n: 1 });
+  const part = { slime: 'goo', bat: 'wing', shroom: 'spore', skel: 'bone' }[m.type]; if (part && R() < .12 * nose) dropAt(m.x, m.y, { k: 'ing', id: part, n: 1 });
+  if (R() < .04 * nose) dropAt(m.x, m.y, { k: 'gear', item: rollGear(f) });
+  if (R() < .01 * nose) dropAt(m.x, m.y, { k: 'egg', rare: 1 });
+  if (R() < .03 * nose) dropAt(m.x, m.y, { k: 'seed', id: f >= 3 && R() < .5 ? 'moonmelon' : 'glowberry' });
 }
 function openChest(c) {
   c.open = true; if (!c.temp) { S.chests[c.id] = 1; save(); }
@@ -2003,6 +2254,7 @@ function openChest(c) {
 }
 function hurtPlayer(d, sx, sy) {
   const p = A.p; if (p.inv > 0) return;
+  if (A.pet && A.pet.p.type === 'ghost' && Math.random() < .15) { p.inv = .3; A.nums.push({ x: p.x, y: p.y - 18, t: 0, text: 'Dodged', c: '#e8f0ff' }); return; }
   const dmg = Math.max(1, Math.round((d - curArm().def * .8) * 10) / 10);
   p.hp -= dmg; p.inv = .7; p.blink = .7; p.flash = .2;
   const dx = p.x - sx, dy = p.y - sy, dd = Math.hypot(dx, dy) || 1; p.kx = dx / dd * 140; p.ky = dy / dd * 140;
@@ -2026,7 +2278,7 @@ function advUpdate(dt) {
   if (k.a || k.arrowleft) mx--; if (k.d || k.arrowright) mx++; if (k.w || k.arrowup) my--; if (k.s || k.arrowdown) my++;
   if (a.joy) { const dx = a.joy.x - a.joy.ox, dy = a.joy.y - a.joy.oy, d = Math.hypot(dx, dy); if (d > 6) { mx = dx / Math.max(d, 40); my = dy / Math.max(d, 40); } }
   const ml = Math.hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
-  const sp = 78;
+  const sp = 78 * (1 + .04 * S.train.agi) * (a.pet && a.pet.p.type === 'bunny' ? 1.15 : 1);
   moveBody(p, mx * sp * dt + p.kx * dt, my * sp * dt + p.ky * dt, 5);
   p.kx *= Math.pow(.002, dt); p.ky *= Math.pow(.002, dt);
   p.walk = ml > .1; if (Math.abs(mx) > .1) p.flip = mx < 0;
@@ -2048,28 +2300,45 @@ function advUpdate(dt) {
       } else if (m.type === 'golem') {
         if (m.slam > 0) { m.slam -= dt; if (m.slam <= 0) { a.fx.push({ k: 'ring', x: m.x, y: m.y, t: 0, life: .35, c: '#d9483b', r: 46 }); if (d < 46) hurtPlayer(m.dmg * 1.4, m.x, m.y); m.cd = 2.6; } }
         else { vx = dx / d; vy = dy / d; if (m.cd <= 0 && d < 70) { m.slam = .8; } }
+      } else if (m.type === 'batqueen') {
+        m.spdMul = 1;
+        if (m.dash > 0) { m.dash -= dt; vx = m.dvx; vy = m.dvy; m.spdMul = 4.5; }
+        else if (m.tele > 0) { m.tele -= dt; if (m.tele <= 0) { m.dash = .45; m.dvx = dx / d; m.dvy = dy / d; } }
+        else { vx = dx / d + Math.cos(m.ph * 3) * .9; vy = dy / d + Math.sin(m.ph * 2.6) * .9; if (m.cd <= 0) { m.cd = 3.2; m.tele = .6; } }
+        m.sum = (m.sum ?? 4) - dt; if (m.sum <= 0) { m.sum = 6; if (a.mobs.length < 26) for (let i = 0; i < 2; i++) a.mobs.push(makeMob('bat', m.x + rnd(-20, 20), m.y + rnd(-20, 20), m.f)); }
+      } else if (m.type === 'boneking') {
+        const want = d < 70 ? -1 : d > 110 ? 1 : 0; vx = dx / d * want; vy = dy / d * want;
+        if (m.cd <= 0) { m.cd = 2.2; const base = Math.atan2(dy, dx); for (let i = -2; i <= 2; i++) { const an = base + i * .22; a.shots.push({ x: m.x, y: m.y - 10, vx: Math.cos(an) * 100, vy: Math.sin(an) * 100, r: 2, dmg: m.dmg * .7, from: 'e', k: 'bone', life: 2.2, c: '#e8e4da' }); } }
+        m.sum = (m.sum ?? 6) - dt; if (m.sum <= 0) { m.sum = 9; if (a.mobs.length < 26) for (let i = 0; i < 2; i++) a.mobs.push(makeMob('skel', m.x + rnd(-24, 24), m.y + rnd(-24, 24), m.f)); }
+      } else if (m.type === 'fungal') {
+        vx = dx / d; vy = dy / d;
+        if (m.cd <= 0) { m.cd = 3.2; a.clouds.push({ x: p.x, y: p.y, t: 0, warn: 1, life: 4, r: 26, dmg: m.dmg * .35, tick: 0 }); }
+        m.sum = (m.sum ?? 7) - dt; if (m.sum <= 0) { m.sum = 10; if (a.mobs.length < 26) for (let i = 0; i < 2; i++) a.mobs.push(makeMob('shroom', m.x + rnd(-24, 24), m.y + rnd(-24, 24), m.f)); }
       } else { vx = dx / d; vy = dy / d; if (m.type === 'bat') { vx += Math.cos(m.ph * 5) * .8; vy += Math.sin(m.ph * 4) * .8; } }
     } else { vx = Math.cos(m.ph * .7) * .3; vy = Math.sin(m.ph * .9) * .3; }
-    moveBody(m, vx * m.spd * dt + m.kx * dt, vy * m.spd * dt + m.ky * dt, m.r * .7);
+    moveBody(m, vx * m.spd * (m.spdMul || 1) * dt + m.kx * dt, vy * m.spd * (m.spdMul || 1) * dt + m.ky * dt, m.r * .7);
     m.kx *= Math.pow(.003, dt); m.ky *= Math.pow(.003, dt);
     if (vx) m.flip = vx < 0;
     if (d < m.r + 6 && m.hitCd <= 0) { hurtPlayer(m.dmg, m.x, m.y); m.hitCd = .8; }
   }
+  for (const c of a.clouds) { c.t += dt; if (c.t > c.warn && Math.hypot(p.x - c.x, p.y - c.y) < c.r) { c.tick -= dt; if (c.tick <= 0) { c.tick = .6; hurtPlayer(c.dmg, c.x, c.y); } } }
+  a.clouds = a.clouds.filter(c => c.t < c.life);
   for (const s of a.shots.slice()) {
     s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
     let boom = s.life <= 0 || solidAt(s.x, s.y + 4);
     if (s.from === 'e') { if (Math.hypot(s.x - p.x, s.y - (p.y - 4)) < 6) { hurtPlayer(s.dmg, s.x - s.vx, s.y - s.vy); boom = true; } }
-    else for (const m of a.mobs) if (Math.hypot(s.x - m.x, s.y - (m.y - 4)) < m.r + s.r) { if (s.k !== 'orb') hitMob(m, s.dmg, s.vx / 200, s.vy / 200); boom = true; break; }
+    else for (const m of a.mobs) if (Math.hypot(s.x - m.x, s.y - (m.y - 4)) < m.r + s.r) { if (s.k !== 'orb' && s.k !== 'fire') hitMob(m, s.dmg, s.vx / 200, s.vy / 200); boom = true; break; }
     if (boom) {
       a.shots = a.shots.filter(x => x !== s);
-      if (s.k === 'orb') { a.fx.push({ k: 'ring', x: s.x, y: s.y, t: 0, life: .3, c: '#c8a0f0', r: 24 }); for (const m of a.mobs.slice()) { const d = Math.hypot(m.x - s.x, m.y - s.y); if (d < 24 + m.r) hitMob(m, s.dmg, (m.x - s.x) / (d || 1), (m.y - s.y) / (d || 1)); } }
+      if (s.k === 'orb' || s.k === 'fire') { const rr = s.k === 'fire' ? 16 : 24; a.fx.push({ k: 'ring', x: s.x, y: s.y, t: 0, life: .3, c: s.k === 'fire' ? '#f08a3c' : '#c8a0f0', r: rr }); for (const m of a.mobs.slice()) { const d = Math.hypot(m.x - s.x, m.y - s.y); if (d < rr + m.r) hitMob(m, s.dmg, (m.x - s.x) / (d || 1), (m.y - s.y) / (d || 1)); } }
     }
   }
   if (a.pet) {
     const q = a.pet, tx2 = p.x - (p.flip ? -12 : 12), ty2 = p.y + 2;
     q.x += (tx2 - q.x) * Math.min(1, dt * 5); q.y += (ty2 - q.y) * Math.min(1, dt * 5); q.cd -= dt;
     const tg = nearestMob(q.x, q.y, 95);
-    if (tg && q.cd <= 0) { q.cd = 1.2; const dx = tg.x - q.x, dy = tg.y - q.y, d = Math.hypot(dx, dy) || 1; a.shots.push({ x: q.x, y: q.y - 4, vx: dx / d * 160, vy: dy / d * 160, r: 2, dmg: petDmg(q.p), from: 'pet', k: 'spark', life: .8, c: PETS[q.p.type].c }); }
+    if (q.p.type === 'pup') { q.heal = (q.heal ?? 8) - dt; if (q.heal <= 0) { q.heal = 8; if (p.hp < maxHp()) { p.hp = Math.min(maxHp(), p.hp + 3); a.nums.push({ x: p.x, y: p.y - 20, t: 0, text: '+3', c: '#8fd18f' }); } } }
+    if (tg && q.cd <= 0) { q.cd = q.p.type === 'fox' ? .7 : 1.2; const dx = tg.x - q.x, dy = tg.y - q.y, d = Math.hypot(dx, dy) || 1; a.shots.push({ x: q.x, y: q.y - 4, vx: dx / d * 160, vy: dy / d * 160, r: 2, dmg: petDmg(q.p), from: 'pet', k: q.p.type === 'dragon' ? 'fire' : 'spark', life: .8, c: q.p.type === 'dragon' ? '#f08a3c' : PETS[q.p.type].c }); }
   }
   for (const d of a.drops.slice()) {
     d.t += dt; d.x += d.vx * dt; d.y += d.vy * dt; d.vx *= Math.pow(.02, dt); d.vy *= Math.pow(.02, dt);
@@ -2114,6 +2383,7 @@ function advDraw() {
     } else if (e.pet) drawPet(bx, a.pet.p.type, a.pet.p.evo, X(a.pet.x), Y(a.pet.y), 1, a.t, p.flip);
     else drawMob(e.m, X(e.m.x), Y(e.m.y));
   }
+  for (const c of a.clouds) { if (c.t < c.warn) { bx.strokeStyle = 'rgba(138,79,176,' + (.4 + .4 * Math.sin(a.t * 25)) + ')'; bx.lineWidth = 2; bx.beginPath(); bx.arc(X(c.x), Y(c.y), c.r, 0, Math.PI * 2); bx.stroke(); } else { bx.fillStyle = 'rgba(150,110,190,.35)'; bx.beginPath(); bx.arc(X(c.x), Y(c.y), c.r, 0, Math.PI * 2); bx.fill(); } }
   for (const s of a.shots) {
     bx.fillStyle = s.c;
     if (s.k === 'arrow') { const ca = s.vx / 210, sa = s.vy / 210; for (let i = 0; i < 5; i++) bx.fillRect(X(s.x - ca * i), Y(s.y - sa * i), 1, 1); bx.fillStyle = '#fff'; bx.fillRect(X(s.x), Y(s.y), 1, 1); }
@@ -2137,6 +2407,9 @@ function drawMob(m, x, y) {
   else if (m.type === 'bat') spr(bx, Math.floor(m.ph * 8) % 2 ? SPR.bat0 : SPR.bat1, { b: W('#5e4a7a'), k: '#f2c14e' }, x - 5, y - 16, 1);
   else if (m.type === 'shroom') spr(bx, SPR.shroom, { r: W('#d9483b'), w: '#fff', W: W('#f0e0c8'), k: '#1f2a1f', o: '#6b4a2b' }, x - 5, y - 10, 1, m.flip);
   else if (m.type === 'skel') spr(bx, SPR.skel, { w: W('#e8e4da'), k: '#d9483b' }, x - 4, y - 12, 1, m.flip);
+  else if (m.type === 'batqueen') { spr(bx, Math.floor(m.ph * 8) % 2 ? SPR.bat0 : SPR.bat1, { b: W('#7a4fb0'), k: '#f2c14e' }, x - 16, y - 34, 3); spr(bx, SPR.crown, HATPAL, x - 8, y - 42, 2); if (m.tele > 0) { bx.strokeStyle = 'rgba(217,72,59,.7)'; bx.lineWidth = 2; bx.beginPath(); bx.moveTo(x, y - 12); bx.lineTo(Math.round(A.p.x - A.ox), Math.round(A.p.y - A.oy)); bx.stroke(); } }
+  else if (m.type === 'boneking') { spr(bx, SPR.skel, { w: W('#f4f0e0'), k: '#d9483b' }, x - 12, y - 36, 3, m.flip); spr(bx, SPR.crown, HATPAL, x - 8, y - 44, 2); }
+  else if (m.type === 'fungal') { spr(bx, SPR.shroom, { r: W('#8a4fb0'), w: '#fff', W: W('#e0d0f0'), k: '#1f2a1f', o: '#4a3220' }, x - 15, y - 30, 3, m.flip); }
   else if (m.type === 'golem') { const pal = bossPal('golem'); if (fl || m.slam > 0 && Math.floor(A.t * 16) % 2) for (const k in pal) pal[k] = fl ? '#fff' : pal[k]; spr(bx, SPR.boss, pal, x - 20, y - 36 - (m.slam > 0 ? Math.round((.8 - m.slam) * 10) : 0), 2); }
   if (m.hp < m.max && !m.boss) { bx.fillStyle = '#2b2118'; bx.fillRect(x - 7, y - m.r * 2 - 6, 14, 3); bx.fillStyle = '#e0584a'; bx.fillRect(x - 6, y - m.r * 2 - 5, Math.round(12 * m.hp / m.max), 1); }
 }
@@ -2152,7 +2425,7 @@ function advOverlayUI() {
   ctx.font = "600 14px 'Pixelify Sans', monospace"; ctx.strokeText(where, x, y + 32); ctx.fillText(where, x, y + 32);
   const lt = 'Loot: ' + a.loot.coins + ' coins, ' + a.loot.items.length + ' items'; ctx.strokeText(lt, x, y + 50); ctx.fillText(lt, x, y + 50);
   const boss = a.mobs.find(m => m.boss && Math.hypot(m.x - p.x, m.y - p.y) < 220);
-  if (boss) { const w = Math.min(320, W - 40), bx0 = (W - w) / 2, by0 = H - 200; ctx.fillStyle = '#4a3220'; ctx.fillRect(bx0, by0, w, 16); ctx.fillStyle = '#e0584a'; ctx.fillRect(bx0 + 3, by0 + 3, (w - 6) * boss.hp / boss.max, 10); ctx.textAlign = 'center'; ctx.strokeText('Stone golem', W / 2, by0 - 10); ctx.fillText('Stone golem', W / 2, by0 - 10); }
+  if (boss) { const w = Math.min(320, W - 40), bx0 = (W - w) / 2, by0 = H - 200; ctx.fillStyle = '#4a3220'; ctx.fillRect(bx0, by0, w, 16); ctx.fillStyle = '#e0584a'; ctx.fillRect(bx0 + 3, by0 + 3, (w - 6) * boss.hp / boss.max, 10); ctx.textAlign = 'center'; ctx.strokeText(MOB_NAMES[boss.type], W / 2, by0 - 10); ctx.fillText(MOB_NAMES[boss.type], W / 2, by0 - 10); }
   ctx.textAlign = 'center'; ctx.font = "600 13px 'Pixelify Sans', monospace";
   for (const n of a.nums) { const sx = (n.x - a.ox) * SC, sy = (n.y - a.oy) * SC - n.t * 30; ctx.globalAlpha = 1 - n.t / .9; ctx.strokeStyle = '#2b2118'; ctx.strokeText(n.text, sx, sy); ctx.fillStyle = n.c; ctx.fillText(n.text, sx, sy); }
   ctx.globalAlpha = 1;
@@ -2187,6 +2460,786 @@ function advPointerUp(e) {
   if (e.pointerType !== 'touch') A.mouseDown = false;
 }
 
+
+/* ---------- additions to earlier tables ---------- */
+SPR.gradcap = ['...kk...', 'kkkkkkkk', '.kkkkkky', '.kkkkk.y'];
+SPR.fish = ['...bbbb...', '.bbsbbbb.t', 'bkbbbbsbtt', '.bbbbbbb.t', '...bbbb...'];
+Object.assign(SPR, {
+  goo: ['..ee..', '.eeee.', 'eeheee', 'eeeeee', '.eeee.'],
+  wing: ['v.....', 'vv....', 'vvv...', 'vvvv..', 'vvvvv.', '.vvvvv'],
+  spore: ['.q.q.', 'qqqqq', '.qzq.', '..z..'],
+  bone: ['x....x', 'xx..xx', '.xxxx.', 'xx..xx', 'x....x'],
+  core: ['..jj..', '.jijj.', 'jjjjjj', 'jjjjjj', '.jjjj.', '..jj..']
+});
+Object.assign(CROPPAL, { e: '#9be08a', h: '#d8f8c8', v: '#5e4a7a', q: '#e05a6a', z: '#f4e8d8', x: '#e8e4da', j: '#8ae0f0', i: '#ffffff' });
+HATPAL.k = '#2b2b33';
+HATS.gradcap = { n: 'Graduation cap', price: null };
+Object.assign(MOB, {
+  batqueen: { hp: 150, dmg: 8, spd: 42, r: 12, xp: 45, boss: 1 },
+  boneking: { hp: 190, dmg: 9, spd: 22, r: 12, xp: 50, boss: 1 },
+  fungal: { hp: 240, dmg: 10, spd: 15, r: 14, xp: 55, boss: 1 }
+});
+const BOSS_CYCLE = ['golem', 'batqueen', 'boneking', 'fungal'];
+Object.assign(RECIPES, {
+  fishstew: { n: 'Fish stew', tool: 'pot', need: { f_minnow: 2, carrot: 1 }, heal: 30, pet: 60, c: '#c8a080' },
+  sushi: { n: 'Sushi plate', tool: 'bowl', need: { f_trout: 1, f_bass: 1 }, heal: 45, pet: 70, c: '#f4f0e8' },
+  grilled: { n: 'Grilled salmon', tool: 'oven', need: { f_salmon: 1, tomato: 1 }, heal: 60, pet: 80, c: '#f08a6a' }
+});
+SHOP_TABS.splice(5, 0, ['home', 'Home']);
+const PET_SKILL = { pup: 'Heals you a little every few seconds', chick: 'Finds more coins', bunny: 'Makes you move faster', fox: 'Attacks much faster', dragon: 'Breathes fire that hits groups', ghost: 'Helps you dodge some hits' };
+/* ---------- progress helpers ---------- */
+function logDay(k, n = 1) { const d = dayKey(); const L = S.log[d] || (S.log[d] = { f: 0, q: 0, s: 0 }); L[k] = (L[k] || 0) + n; }
+function cnt(k, n = 1) { S.cnt[k] = (S.cnt[k] || 0) + n; }
+const FOUND_NAMES = {};
+function found(key) {
+  if (S.found[key]) return; S.found[key] = 1;
+  const [t, k] = key.split(':');
+  const name = t === 'fish' ? FISH[k].n : t === 'mob' ? MOB_NAMES[k] : t === 'pet' ? PETS[k].n : t === 'style' ? (HATS[k] || OUTFITS[k] || {}).n : ingName(k);
+  if (name && T > 2) toast('New in your collection: ' + esc(name));
+}
+const skr = k => (S.skills && S.skills[k]) || 0;
+const SKILLS = [
+  { k: 'green', n: 'Green thumb', d: 'Crops grow 10% faster', br: 'Focus' },
+  { k: 'coin', n: 'Coin sense', d: '20% chance focus coins are doubled', br: 'Focus' },
+  { k: 'learner', n: 'Quick learner', d: '10% more XP', br: 'Focus' },
+  { k: 'edge', n: 'Sharp edge', d: '8% more damage', br: 'Adventure' },
+  { k: 'skin', n: 'Tough skin', d: '10 more health', br: 'Adventure' },
+  { k: 'nose', n: 'Treasure nose', d: '25% better drops', br: 'Adventure' },
+  { k: 'friend', n: 'Best friend', d: 'Pets deal 15% more damage', br: 'Pets' },
+  { k: 'snack', n: 'Snack time', d: 'Pets get hungry 5 slower a day', br: 'Pets' },
+  { k: 'warmer', n: 'Egg warmer', d: 'Eggs hatch 25% faster', br: 'Pets' }
+];
+const skillPoints = () => (S.lvl - 1) - Object.values(S.skills).reduce((a, b) => a + b, 0);
+function skillTree() {
+  let h = '<h2 style="margin:0 0 4px">Skill tree</h2><p class="muted tiny" style="margin:0 0 8px">You get 1 point every level. Each skill goes up to 3. Points left: ' + skillPoints() + '</p>';
+  for (const br of ['Focus', 'Adventure', 'Pets']) {
+    h += '<h3>' + br + '</h3>';
+    for (const s of SKILLS.filter(x => x.br === br)) {
+      const r = skr(s.k);
+      h += '<div class="item"><div class="grow"><div>' + s.n + ' <span class="muted tiny">' + r + ' of 3</span></div><div class="muted tiny">' + s.d + ' per rank</div><div class="row" style="gap:3px;margin-top:3px">' + [0, 1, 2].map(i => '<span style="width:18px;height:8px;border:2px solid var(--wood2);border-radius:3px;background:' + (i < r ? '#6bb36b' : '#fff') + '"></span>').join('') + '</div></div>' +
+        '<button class="btn g sm" data-sk="' + s.k + '"' + (r >= 3 || skillPoints() <= 0 ? ' disabled' : '') + '>+1</button></div>';
+    }
+  }
+  overlay(h + '<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="skX">Close</button></div>');
+  $('#skX').onclick = closeOverlay;
+  document.querySelectorAll('[data-sk]').forEach(b => b.onclick = () => { if (skillPoints() <= 0) return; S.skills[b.dataset.sk] = skr(b.dataset.sk) + 1; save(); skillTree(); });
+}
+
+/* ---------- achievements ---------- */
+const ACH = [
+  { id: 'q1', n: 'First quest', d: 'Finish a quest', c: () => S.cnt.quests >= 1, r: 10 },
+  { id: 'q50', n: 'Quest hero', d: 'Finish 50 quests', c: () => S.cnt.quests >= 50, r: 60, title: 'Quest Hero' },
+  { id: 'st7', n: 'On a roll', d: 'Reach a 7 day streak', c: () => S.quests.some(q => q.kind === 'daily' && (q.best || 0) >= 7), r: 40 },
+  { id: 'st30', n: 'Unstoppable', d: 'Reach a 30 day streak', c: () => S.quests.some(q => q.kind === 'daily' && (q.best || 0) >= 30), r: 150, title: 'Unstoppable' },
+  { id: 'b1', n: 'Boss slayer', d: 'Beat a boss', c: () => S.cnt.bosses >= 1, r: 15 },
+  { id: 'b10', n: 'Homework hunter', d: 'Beat 10 bosses', c: () => S.cnt.bosses >= 10, r: 80, title: 'Homework Hunter' },
+  { id: 'f60', n: 'Deep focus', d: 'Focus for 1 hour total', c: () => S.focusTotal >= 60, r: 15 },
+  { id: 'f600', n: 'Focus master', d: 'Focus for 10 hours total', c: () => S.focusTotal >= 600, r: 80, title: 'Focus Master' },
+  { id: 'f6000', n: 'Zen slime', d: 'Focus for 100 hours total', c: () => S.focusTotal >= 6000, r: 300, title: 'Zen Slime' },
+  { id: 'l5', n: 'Growing up', d: 'Reach level 5', c: () => S.lvl >= 5, r: 20 },
+  { id: 'l10', n: 'Seasoned', d: 'Reach level 10', c: () => S.lvl >= 10, r: 50 },
+  { id: 'l20', n: 'Legend', d: 'Reach level 20', c: () => S.lvl >= 20, r: 150, title: 'Legend' },
+  { id: 'd5', n: 'Cave diver', d: 'Reach dungeon floor 5', c: () => S.deepest >= 5, r: 30 },
+  { id: 'd10', n: 'Deep diver', d: 'Reach dungeon floor 10', c: () => S.deepest >= 10, r: 60 },
+  { id: 'd20', n: 'Abyss walker', d: 'Reach dungeon floor 20', c: () => S.deepest >= 20, r: 150, title: 'Abyss Walker' },
+  { id: 'pet', n: 'New friend', d: 'Hatch a pet', c: () => S.pets.length >= 1, r: 15 },
+  { id: 'evo', n: 'All grown up', d: 'Evolve a pet', c: () => S.pets.some(p => p.evo), r: 40 },
+  { id: 'cook', n: 'Chef', d: 'Cook 10 meals', c: () => S.cnt.meals >= 10, r: 30, title: 'Chef' },
+  { id: 'fish10', n: 'Angler', d: 'Catch 10 fish', c: () => S.cnt.fish >= 10, r: 30, title: 'Angler' },
+  { id: 'gold', n: 'Lucky catch', d: 'Catch a golden carp', c: () => !!S.found['fish:golden'], r: 100 },
+  { id: 'mus', n: 'Curator', d: 'Finish every museum exhibit', c: () => EXHIBITS.every(e => e.items.every(i => S.museum[i])), r: 150, title: 'Curator' },
+  { id: 'town', n: 'Town builder', d: 'Build every building', c: () => Object.keys(BUILDINGS).every(k => S.built[k]), r: 100, title: 'Mayor' },
+  { id: 'raid', n: 'Exam slayer', d: 'Beat an exam week raid', c: () => (S.raidWins || 0) >= 1, r: 50, title: 'Exam Slayer' },
+  { id: 'gpa', n: 'Honor roll', d: 'Import a GPA of 3.5 or higher', c: () => !!(S.grades && S.grades.gpa >= 3.5), r: 60, title: 'Honor Roll' },
+  { id: 'trade', n: 'Trader', d: 'Finish a trade with a friend', c: () => (S.cnt.trades || 0) >= 1, r: 20 }
+];
+function checkAch() {
+  for (const a of ACH) {
+    let ok = false; try { ok = a.c(); } catch (e) {}
+    if (!S.ach[a.id] && ok) { S.ach[a.id] = 1; S.coins += a.r; toast('Achievement: ' + a.n + '. +' + a.r + ' coins' + (a.title ? ', new title unlocked' : '')); setTimeout(hud, 0); }
+  }
+}
+function achBox() {
+  const titles = ACH.filter(a => a.title && S.ach[a.id]);
+  let h = '<h2 style="margin:0 0 4px">Achievements</h2><p class="muted tiny" style="margin:0 0 8px">' + Object.keys(S.ach).length + ' of ' + ACH.length + ' unlocked</p>';
+  if (titles.length) h += '<h3>Your title</h3><div class="chips">' + '<div class="chip' + (!S.title ? ' on' : '') + '" data-ti="">None</div>' + titles.map(a => '<div class="chip' + (S.title === a.title ? ' on' : '') + '" data-ti="' + esc(a.title) + '">' + esc(a.title) + '</div>').join('') + '</div><h3>All</h3>';
+  h += ACH.map(a => '<div class="item" style="opacity:' + (S.ach[a.id] ? 1 : .55) + '"><div class="grow"><div>' + (S.ach[a.id] ? 'v ' : '') + a.n + '</div><div class="muted tiny">' + a.d + '. ' + a.r + ' coins' + (a.title ? ', title ' + a.title : '') + '</div></div></div>').join('');
+  overlay(h + '<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="acX">Close</button></div>');
+  $('#acX').onclick = closeOverlay;
+  document.querySelectorAll('[data-ti]').forEach(b => b.onclick = () => { S.title = b.dataset.ti || null; save(); NET.moved && NET.moved(true); NET.pubProfile && NET.pubProfile(); achBox(); });
+}
+
+/* ---------- collection book ---------- */
+const MOB_NAMES = { slime: 'Purple slime', bat: 'Cave bat', shroom: 'Angry shroom', skel: 'Skeleton archer', golem: 'Stone golem', batqueen: 'Bat queen', boneking: 'Bone king', fungal: 'Fungal giant' };
+const FISH = {
+  minnow: { n: 'Minnow', c: '#a8b8c0', w: 40, sp: 1, s: [0, 1, 2, 3] },
+  sunfish: { n: 'Sunfish', c: '#f2c14e', w: 25, sp: 1.15, s: [1] },
+  trout: { n: 'Trout', c: '#c88a8a', w: 25, sp: 1.3, s: [0, 2] },
+  bass: { n: 'Bass', c: '#6b8a4a', w: 18, sp: 1.4, s: [0, 1, 2, 3] },
+  salmon: { n: 'Salmon', c: '#f08a6a', w: 16, sp: 1.6, s: [2] },
+  icefish: { n: 'Ice fish', c: '#bfe8f8', w: 25, sp: 1.5, s: [3] },
+  koi: { n: 'Koi', c: '#f4f0e8', w: 8, sp: 1.8, s: [0], spots: '#e05a3a' },
+  golden: { n: 'Golden carp', c: '#f2b632', w: 2, sp: 2.3, s: [0, 1, 2, 3] }
+};
+function fishPal(k) { const f = FISH[k]; return { b: f.c, t: shade(f.c, .7), k: '#1f2a1f', s: f.spots || shade(f.c, .85) }; }
+const PARTS = { goo: 'Slime goo', wing: 'Bat wing', spore: 'Spore cap', bone: 'Old bone', core: 'Golem core' };
+Object.assign(INGS, PARTS);
+for (const k in FISH) INGS['f_' + k] = FISH[k].n;
+function itemIcon(k, u = 3) {
+  if (k.startsWith('f_')) return sprURL('fish' + k + u, SPR.fish, fishPal(k.slice(2)), u);
+  if (SPR[k]) return sprURL('c' + k + u, SPR[k], CROPPAL, u);
+  return '';
+}
+const COLLECTION = [
+  { n: 'Crops', keys: ['carrot', 'tomato', 'pumpkin', 'starfruit', 'glowberry', 'moonmelon'].map(k => 'crop:' + k) },
+  { n: 'Fish', keys: Object.keys(FISH).map(k => 'fish:' + k) },
+  { n: 'Finds', keys: ['ing:mushroom', 'ing:berry', 'ing:glowberry'].concat(Object.keys(PARTS).map(k => 'part:' + k)) },
+  { n: 'Monsters', keys: Object.keys(MOB_NAMES).map(k => 'mob:' + k) },
+  { n: 'Pets', keys: Object.keys(PETS).map(k => 'pet:' + k) },
+  { n: 'Style', keys: Object.keys(HATS).concat(Object.keys(OUTFITS)).map(k => 'style:' + k) }
+];
+function colIcon(key) {
+  const [t, k] = key.split(':');
+  if (t === 'fish') return itemIcon('f_' + k);
+  if (t === 'crop' || t === 'ing' || t === 'part') return itemIcon(k);
+  if (t === 'pet') return petURL(k, 0);
+  if (t === 'mob') { const g = { slime: SPR.slime, bat: SPR.bat0, shroom: SPR.shroom, skel: SPR.skel, golem: SPR.boss, batqueen: SPR.bat0, boneking: SPR.skel, fungal: SPR.shroom }[k]; const pal = { slime: charPal({ type: 'slime', color: '#b06ad1' }), bat: { b: '#5e4a7a', k: '#f2c14e' }, shroom: { r: '#d9483b', w: '#fff', W: '#f0e0c8', k: '#1f2a1f', o: '#6b4a2b' }, skel: { w: '#e8e4da', k: '#d9483b' }, golem: bossPal('golem'), batqueen: { b: '#7a4fb0', k: '#f2c14e' }, boneking: { w: '#f4f0e0', k: '#d9483b' }, fungal: { r: '#8a4fb0', w: '#fff', W: '#e0d0f0', k: '#1f2a1f', o: '#4a3220' } }[k]; return sprURL('mob' + k, g, pal, 2); }
+  if (t === 'style') return S.char ? charURL(S.char, HATS[k] ? k : S.hat, 2, OUTFITS[k] ? Object.assign({}, S.outfit, { [OUTFITS[k].slot]: k }) : S.outfit) : '';
+  return '';
+}
+function colName(key) { const [t, k] = key.split(':'); return t === 'fish' ? FISH[k].n : t === 'mob' ? MOB_NAMES[k] : t === 'pet' ? PETS[k].n : t === 'style' ? (HATS[k] || OUTFITS[k]).n : ingName(k); }
+function collectionBox() {
+  let h = '<h2 style="margin:0 0 4px">Collection book</h2><p class="muted tiny" style="margin:0 0 6px">Find everything on a page to claim 50 coins.</p>';
+  for (const pg of COLLECTION) {
+    const got = pg.keys.filter(k => S.found[k]).length, done = got === pg.keys.length;
+    h += '<div class="row" style="margin-top:10px"><h3 class="grow" style="margin:0">' + pg.n + ' <span class="muted tiny">' + got + ' of ' + pg.keys.length + '</span></h3>' + (done ? (S.colClaim[pg.n] ? '<span class="tag">Claimed</span>' : '<button class="btn y sm" data-cc="' + pg.n + '">Claim 50</button>') : '') + '</div><div class="chips" style="margin-top:4px">' +
+      pg.keys.map(k => S.found[k] ? '<div class="chip" title="' + esc(colName(k)) + '"><img src="' + colIcon(k) + '" alt="">' + esc(colName(k)) + '</div>' : '<div class="chip" style="opacity:.45">???</div>').join('') + '</div>';
+  }
+  overlay(h + '<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="coX">Close</button></div>');
+  $('#coX').onclick = closeOverlay;
+  document.querySelectorAll('[data-cc]').forEach(b => b.onclick = () => { if (S.colClaim[b.dataset.cc]) return; S.colClaim[b.dataset.cc] = 1; addCoins(50); collectionBox(); });
+}
+
+/* ---------- seasons and weather ---------- */
+const SEASONS = [
+  { n: 'Spring', crops: ['carrot', 'glowberry'], tint: 'rgba(255,190,215,.10)' },
+  { n: 'Summer', crops: ['tomato', 'starfruit'], tint: null },
+  { n: 'Fall', crops: ['pumpkin', 'carrot'], tint: 'rgba(225,120,40,.16)' },
+  { n: 'Winter', crops: ['moonmelon', 'starfruit'], tint: 'rgba(235,245,255,.32)' }
+];
+const SEASON_MS = 3 * 3600e3;
+const seasonIdx = (t = Date.now()) => Math.floor(t / SEASON_MS) % 4;
+function weatherNow() { const blk = Math.floor(Date.now() / 1800e3), r = seeded(blk * 7 + 3)(), s = seasonIdx(); if (r < .35) return s === 3 ? 'snow' : 'rain'; if (s === 2 && r < .65) return 'leaves'; if (s === 0 && r < .6) return 'petals'; return 'clear'; }
+const WEATHER_NAME = { clear: 'clear', rain: 'rainy', snow: 'snowy', leaves: 'windy', petals: 'breezy' };
+function seasonLeft() { const m = Math.ceil((SEASON_MS - Date.now() % SEASON_MS) / 60000); return m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m + 'm'; }
+function growMult(crop, gh) { const sk = 1 + .1 * skr('green'); return (gh ? 1.5 : SEASONS[seasonIdx()].crops.includes(crop) ? 1.5 : .75) * sk; }
+function seasonPill() {
+  const el = $('#hudSeason'); if (!el) return;
+  const s = SEASONS[seasonIdx()], w = weatherNow();
+  el.textContent = s.n + (w !== 'clear' ? ', ' + WEATHER_NAME[w] : '');
+  el.style.display = mode === 'adv' ? 'none' : '';
+  el.onclick = () => toast(s.n + ' for ' + seasonLeft() + ' more. ' + s.crops.map(k => ingName(k).toLowerCase()).join(' and ') + ' grow faster now. Other crops grow slower unless they are in the greenhouse.');
+}
+function drawWeather(kind) {
+  if (kind === 'clear') return;
+  const n = kind === 'rain' ? 90 : 55;
+  for (let i = 0; i < n; i++) {
+    const sp = kind === 'rain' ? 420 : kind === 'snow' ? 35 : 55;
+    const y = ((i * 89.3) + T * sp * (.7 + (i % 5) * .1)) % (H + 20) - 10;
+    let x = ((i * 137.5) + (kind === 'rain' ? -y * .15 : Math.sin(T * 1.5 + i) * 14 + (kind === 'snow' ? 0 : T * 30))) % W; if (x < 0) x += W;
+    if (kind === 'rain') { ctx.fillStyle = 'rgba(190,215,240,.55)'; ctx.fillRect(x, y, 1.5, 10); }
+    else if (kind === 'snow') { ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fillRect(x, y, 3, 3); }
+    else { ctx.fillStyle = kind === 'leaves' ? (i % 2 ? '#e0803a' : '#c8563b') : (i % 2 ? '#f7b6cc' : '#fde0ea'); ctx.fillRect(x, y, 4, 3); }
+  }
+}
+const OUTDOOR = { farm: 1, quests: 1, dock: 1 };
+
+/* ---------- buildings ---------- */
+const BUILDINGS = {
+  library: { n: 'Library', price: 150, lv: 2, d: 'Focus here for 50% more XP, and see your study stats.' },
+  museum: { n: 'Museum', price: 120, lv: 2, d: 'Donate fish, crops and monster parts to fill exhibits.' },
+  dojo: { n: 'Training dojo', price: 200, lv: 3, d: 'Train strength, toughness and agility for adventures, and open your skill tree.' },
+  greenhouse: { n: 'Greenhouse', price: 250, lv: 4, d: '4 extra plots where every crop grows fast in any season.' }
+};
+function buildHtml(k) {
+  const b = BUILDINGS[k];
+  return '<h2>' + b.n + '</h2><div class="card"><p style="margin:0 0 8px">This lot is empty. ' + b.d + '</p>' +
+    (S.lvl < b.lv ? '<button class="btn" disabled style="width:100%">Needs level ' + b.lv + '</button>' : '<button class="btn y" id="bBuild" style="width:100%"' + (S.coins < b.price ? ' disabled' : '') + '>Build for ' + b.price + ' coins</button>') + '</div>';
+}
+function buildWire(k) {
+  const b = $('#bBuild'); if (!b) return;
+  b.onclick = () => { const B = BUILDINGS[k]; if (S.coins < B.price) return; addCoins(-B.price); S.built[k] = 1; save(); sceneFx('buy'); toast('The ' + B.n.toLowerCase() + ' is built!'); renderPanel(); };
+}
+function drawLotMap(k, X, Y) {
+  const r = AREAS[k].r, x = X(r[0]), y = Y(r[1]), w = r[2], h = r[3];
+  const R = (a, b, c, d, col) => { bx.fillStyle = col; bx.fillRect(x + a, y + b, c, d); };
+  if (!S.built[k]) {
+    R(4, 10, w - 8, h - 12, '#b8a070'); for (let i = 0; i < 8; i++) R(8 + i * 7, 16 + (i % 3) * 9, 3, 2, '#a08858');
+    R(w / 2 - 1, 18, 3, 16, '#6b4a2b'); R(w / 2 - 13, 10, 28, 12, '#fbf1dc'); R(w / 2 - 11, 14, 22, 1, '#c9b59a'); R(w / 2 - 11, 17, 15, 1, '#c9b59a');
+    return;
+  }
+  if (k === 'library') {
+    R(6, 18, w - 12, h - 18, '#d8d0c0'); R(2, 8, w - 4, 12, '#3e6db0'); R(2, 8, w - 4, 2, '#2e5590'); R(10, 4, w - 20, 5, '#3e6db0');
+    for (let i = 0; i < 4; i++) R(12 + i * 14, 22, 4, h - 26, '#efe8dc');
+    R(w / 2 - 6, h - 16, 12, 16, '#5e3a22'); R(w / 2 - 14, 12, 28, 5, '#f2c14e');
+  } else if (k === 'museum') {
+    R(6, 20, w - 12, h - 20, '#eeeae0'); for (let i = 0; i < 7; i++) R(4 + i * 3, 18 - i * 2, w - 8 - i * 6, 3, '#9aa3ad');
+    for (let i = 0; i < 5; i++) R(10 + i * 12, 24, 4, h - 26, '#d8d4c8');
+    R(w / 2 - 6, h - 16, 12, 16, '#6b4a2b'); R(2, h - 3, w - 4, 3, '#b8b4a8');
+  } else if (k === 'dojo') {
+    R(8, 20, w - 16, h - 20, '#a0703f'); R(8, 30, w - 16, 2, '#7a5232'); R(2, 10, w - 4, 12, '#b9473b'); R(0, 8, 6, 4, '#b9473b'); R(w - 6, 8, 6, 4, '#b9473b'); R(8, 4, w - 16, 7, '#9a3a2e');
+    R(w / 2 - 8, h - 18, 16, 18, '#3a2818'); R(w / 2 - 10, 24, 20, 5, '#fbf1dc'); R(14, 34, 10, 8, '#f4e8d0'); R(w - 24, 34, 10, 8, '#f4e8d0');
+  } else {
+    R(4, 12, w - 8, h - 12, '#bfe8e0'); for (let i = 0; i < 6; i++) R(4 + i * 12, 12, 2, h - 12, '#8aa0a0'); R(4, 26, w - 8, 2, '#8aa0a0'); R(4, 10, w - 8, 3, '#8aa0a0');
+    for (let i = 0; i < 5; i++) { R(10 + i * 12, h - 14, 6, 6, '#4f9a3a'); R(12 + i * 12, h - 18, 2, 4, '#6bb36b'); }
+    R(w / 2 - 5, h - 14, 10, 14, '#8aa0a0');
+  }
+}
+const LOT_KEYS = ['library', 'museum', 'dojo', 'greenhouse'];
+
+/* ---------- library and stats ---------- */
+function statsHtml() {
+  const days = []; for (let i = 13; i >= 0; i--) days.push(addDays(dayKey(), -i));
+  const best = S.quests.reduce((a, q) => Math.max(a, q.best || 0), 0);
+  return '<h3>Study stats</h3><canvas id="stCv" width="680" height="200" style="width:100%;height:auto;background:#fff8ea;border:3px solid #d9b48a;border-radius:8px"></canvas>' +
+    '<div class="muted tiny">Focus minutes (green) and quests (orange), last 14 days</div>' +
+    '<div class="card tiny" style="line-height:1.6">Total focus: ' + fmtMin(S.focusTotal) + '<br>This week: ' + fmtMin(weekMin()) + '<br>Quests finished: ' + S.cnt.quests + '<br>Boss steps checked: ' + S.cnt.steps + '<br>Bosses beaten: ' + S.cnt.bosses + '<br>Best streak: ' + best + '<br>Monsters defeated: ' + S.cnt.kills + '<br>Fish caught: ' + S.cnt.fish + '<br>Meals cooked: ' + S.cnt.meals + '</div>';
+}
+function drawStats() {
+  const c = $('#stCv'); if (!c) return; const x = c.getContext('2d');
+  const days = []; for (let i = 13; i >= 0; i--) days.push(addDays(dayKey(), -i));
+  const f = days.map(d => (S.log[d] && S.log[d].f) || 0), q = days.map(d => (S.log[d] && S.log[d].q) || 0);
+  const mf = Math.max(30, ...f), mq = Math.max(3, ...q), bw = 680 / 14;
+  x.clearRect(0, 0, 680, 200); x.font = '20px monospace'; x.textAlign = 'center';
+  days.forEach((d, i) => {
+    const hf = f[i] / mf * 150, hq = q[i] / mq * 150;
+    x.fillStyle = '#6bb36b'; x.fillRect(i * bw + 8, 170 - hf, bw / 2 - 6, hf);
+    x.fillStyle = '#f08a3c'; x.fillRect(i * bw + bw / 2 + 2, 170 - hq, bw / 2 - 10, hq);
+    x.fillStyle = '#8a6440'; if (i % 2 === 0) x.fillText(String(parseKey(d).getDate()), i * bw + bw / 2, 194);
+  });
+}
+function libraryPanel() {
+  if (!S.built.library) return buildHtml('library');
+  return '<h2>Library</h2><div class="muted tiny" style="margin-bottom:6px">Focusing here gives 50% more XP. Your crops still grow back at the farm.</div>' + focusCard('library') + mediaHtml() + statsHtml();
+}
+function libraryWire() { if (!S.built.library) return buildWire('library'); focusWire(); drawStats(); }
+
+/* ---------- museum ---------- */
+const EXHIBITS = [
+  { n: 'Fish', items: Object.keys(FISH).map(k => 'f_' + k) },
+  { n: 'Harvest', items: ['carrot', 'tomato', 'pumpkin', 'starfruit', 'glowberry', 'moonmelon'] },
+  { n: 'Forest and dungeon', items: ['mushroom', 'berry'].concat(Object.keys(PARTS)) }
+];
+function museumPanel() {
+  if (!S.built.museum) return buildHtml('museum');
+  let h = '<h2>Museum</h2><div class="muted tiny">Donate one of each to fill an exhibit. Finishing an exhibit pays 75 coins.</div>';
+  for (const e of EXHIBITS) {
+    const got = e.items.filter(i => S.museum[i]).length;
+    h += '<h3>' + e.n + ' <span class="muted tiny">' + got + ' of ' + e.items.length + '</span></h3><div class="chips">' + e.items.map(i => {
+      const have = S.farm.basket[i] || 0;
+      return S.museum[i] ? '<div class="chip on"><img src="' + itemIcon(i) + '" alt="">' + esc(ingName(i)) + '</div>' :
+        '<div class="chip" ' + (have ? 'data-don="' + i + '"' : 'style="opacity:.5"') + '>' + (have ? '<img src="' + itemIcon(i) + '" alt="">Donate ' + esc(ingName(i)) : '???') + '</div>';
+    }).join('') + '</div>';
+  }
+  return h;
+}
+function museumWire() {
+  if (!S.built.museum) return buildWire('museum');
+  document.querySelectorAll('[data-don]').forEach(b => b.onclick = () => {
+    const i = b.dataset.don; if (!S.farm.basket[i] || S.museum[i]) return;
+    S.farm.basket[i]--; S.museum[i] = 1; toast('Donated ' + esc(ingName(i)).toLowerCase());
+    for (const e of EXHIBITS) if (e.items.includes(i) && e.items.every(x => S.museum[x]) && !S.museum['ex:' + e.n]) { S.museum['ex:' + e.n] = 1; addCoins(75); toast('The ' + e.n.toLowerCase() + ' exhibit is complete! +75 coins'); }
+    save(); renderPanel(); sceneFx('buy');
+  });
+}
+
+/* ---------- dojo ---------- */
+const TRAIN = { str: { n: 'Strength', d: '+5% damage per level' }, tough: { n: 'Toughness', d: '+6 health per level' }, agi: { n: 'Agility', d: '+4% move speed per level' } };
+const trainCost = l => 25 + 25 * l;
+function dojoPanel() {
+  if (!S.built.dojo) return buildHtml('dojo');
+  let h = '<h2>Training dojo</h2><div class="muted tiny">Train with your coins. Each stat goes up to level 10.</div>';
+  for (const k in TRAIN) { const l = S.train[k]; h += '<div class="item"><div class="grow"><div>' + TRAIN[k].n + ' <span class="muted tiny">Lv ' + l + '</span></div><div class="muted tiny">' + TRAIN[k].d + '</div></div>' + (l >= 10 ? '<span class="tag">Max</span>' : '<button class="btn y sm" data-tr="' + k + '"' + (S.coins < trainCost(l) ? ' disabled' : '') + '><span class="coin"></span> ' + trainCost(l) + '</button>') + '</div>'; }
+  h += '<button class="btn b" id="dSkills" style="width:100%;margin-top:10px">Skill tree (' + skillPoints() + ' points)</button>';
+  return h;
+}
+function dojoWire() {
+  if (!S.built.dojo) return buildWire('dojo');
+  document.querySelectorAll('[data-tr]').forEach(b => b.onclick = () => { const k = b.dataset.tr, c = trainCost(S.train[k]); if (S.coins < c || S.train[k] >= 10) return; addCoins(-c); S.train[k]++; save(); sceneFx('train'); toast(TRAIN[k].n + ' is now level ' + S.train[k]); renderPanel(); });
+  $('#dSkills').onclick = skillTree;
+}
+
+/* ---------- greenhouse ---------- */
+function greenhousePanel() {
+  if (!S.built.greenhouse) return buildHtml('greenhouse');
+  return '<h2>Greenhouse</h2><div class="muted tiny">Every crop grows 1.5x here, any season. Crops grow while you focus anywhere.</div><h3>Seeds</h3><div class="chips">' + Object.keys(CROPS).filter(k => !CROPS[k].rare || seedCount(k) > 0).map(k => { const n = seedCount(k); return '<div class="chip' + (S.farm.sel === k ? ' on' : '') + '" data-seed="' + k + '"><img src="' + ingURL(k) + '" alt="">' + CROPS[k].n + ' <span class="muted tiny">' + (n === Infinity ? 'free' : 'x' + n) + '</span></div>'; }).join('') + '</div><div class="muted tiny" style="margin-top:6px">Tap an empty plot to plant. Tap a ready crop to pick it.</div>';
+}
+function greenhouseWire() {
+  if (!S.built.greenhouse) return buildWire('greenhouse');
+  document.querySelectorAll('[data-seed]').forEach(c => c.onclick = () => { S.farm.sel = c.dataset.seed; save(); renderPanel(); });
+}
+
+/* ---------- fishing ---------- */
+const FI = { phase: 'idle', t: 0, fish: null, m: 0, dir: 1, zone: 0, zw: .25, msg: 'Tap Cast line to start fishing.' };
+function pickFish() { const s = seasonIdx(), pool = Object.keys(FISH).filter(k => FISH[k].s.includes(s)); let r = Math.random() * pool.reduce((a, k) => a + FISH[k].w, 0); for (const k of pool) { r -= FISH[k].w; if (r <= 0) return k; } return 'minnow'; }
+function fishTick(dt) {
+  if (FI.phase === 'wait') { FI.t -= dt; if (FI.t <= 0) { FI.phase = 'bite'; FI.t = 1.3; FI.fish = pickFish(); FI.msg = 'Something bit! Tap Reel in!'; renderPanel(); } }
+  else if (FI.phase === 'bite') { FI.t -= dt; if (FI.t <= 0) { FI.phase = 'idle'; FI.msg = 'Too slow, it swam away.'; renderPanel(); } }
+  else if (FI.phase === 'reel') {
+    FI.m += FI.dir * dt * .9 * FISH[FI.fish].sp; if (FI.m > 1) { FI.m = 1; FI.dir = -1; } if (FI.m < 0) { FI.m = 0; FI.dir = 1; }
+    const mk = $('#fiMark'); if (mk) mk.style.left = (FI.m * 100) + '%';
+    FI.t -= dt; if (FI.t <= 0) { FI.phase = 'idle'; FI.msg = 'The line went slack. It got away.'; renderPanel(); }
+  }
+}
+function fishAction() {
+  if (FI.phase === 'idle') { FI.phase = 'wait'; FI.t = rnd(1.5, 4.5); FI.msg = 'Waiting for a bite...'; }
+  else if (FI.phase === 'wait') { FI.phase = 'idle'; FI.msg = 'You pulled up too early.'; }
+  else if (FI.phase === 'bite') { FI.phase = 'reel'; FI.m = 0; FI.dir = 1; FI.zw = Math.max(.12, .3 - (FISH[FI.fish].sp - 1) * .12); FI.zone = rnd(.1, .9 - FI.zw); FI.t = 6; FI.msg = 'Tap Catch when the marker is in the green!'; }
+  else if (FI.phase === 'reel') {
+    if (FI.m >= FI.zone && FI.m <= FI.zone + FI.zw) {
+      const k = FI.fish; FI.phase = 'idle'; FI.last = k; FI.lastT = 2;
+      S.farm.basket['f_' + k] = (S.farm.basket['f_' + k] || 0) + 1; cnt('fish'); found('fish:' + k); addXp(3);
+      FI.msg = 'You caught a ' + FISH[k].n.toLowerCase() + '!'; save();
+    } else { FI.phase = 'idle'; FI.msg = 'Missed! It got away.'; }
+  }
+  renderPanel();
+}
+function dockPanel() {
+  const lbl = { idle: 'Cast line', wait: 'Waiting... (tap to pull up)', bite: 'Reel in!', reel: 'Catch!' }[FI.phase];
+  let h = '<h2>Fishing dock</h2><div class="card" style="text-align:center"><div style="margin-bottom:8px">' + esc(FI.msg) + '</div>';
+  if (FI.phase === 'reel') h += '<div style="position:relative;height:26px;background:#e8c9b0;border:3px solid var(--wood2);border-radius:6px;margin-bottom:8px;overflow:hidden"><div style="position:absolute;top:0;bottom:0;left:' + (FI.zone * 100) + '%;width:' + (FI.zw * 100) + '%;background:#8fd18f"></div><div id="fiMark" style="position:absolute;top:-2px;bottom:-2px;width:6px;margin-left:-3px;background:#4a3220;left:' + (FI.m * 100) + '%"></div></div>';
+  h += '<button class="btn ' + (FI.phase === 'bite' || FI.phase === 'reel' ? 'r' : 'g') + '" id="fiBtn" style="width:100%;font-size:20px;padding:12px">' + lbl + '</button></div>';
+  const s = seasonIdx(); h += '<div class="muted tiny">Fish here this season: ' + Object.keys(FISH).filter(k => FISH[k].s.includes(s)).map(k => S.found['fish:' + k] ? FISH[k].n : '???').join(', ') + '</div>';
+  const mine = Object.keys(FISH).filter(k => S.farm.basket['f_' + k] > 0);
+  if (mine.length) h += '<h3>Your fish</h3><div class="chips">' + mine.map(k => '<div class="chip"><img src="' + itemIcon('f_' + k) + '" alt="">' + FISH[k].n + ' ' + S.farm.basket['f_' + k] + '</div>').join('') + '</div><div class="muted tiny" style="margin-top:6px">Cook fish in the farm kitchen, feed them to pets, or donate them to the museum.</div>';
+  return h;
+}
+function dockWire() { $('#fiBtn').onclick = fishAction; }
+
+/* ---------- house ---------- */
+const FURN = {
+  bed: { n: 'Bed', w: 2, p: 40 }, rug: { n: 'Rug', w: 2, h: 2, p: 25, floor: 1 }, table: { n: 'Table', p: 20 }, chair: { n: 'Chair', p: 15 },
+  lamp: { n: 'Lamp', p: 25 }, plant: { n: 'Plant', p: 15 }, shelf: { n: 'Bookshelf', p: 35 }, couch: { n: 'Couch', w: 2, p: 50 },
+  desk: { n: 'Desk', w: 2, p: 40 }, tank: { n: 'Fish tank', w: 2, p: 60 }, trophy: { n: 'Trophy case', w: 2, p: 60 }, tv: { n: 'TV', w: 2, p: 80 }
+};
+const ROOM_W = 10, ROOM_H = 7;
+let placing = null, selFurn = null;
+const fw = k => FURN[k].w || 1, fh = k => FURN[k].h || 1;
+function drawFurn(c, k, x, y) {
+  const R = (a, b, w, h, col) => { c.fillStyle = col; c.fillRect(x + a, y + b, w, h); };
+  if (k === 'bed') { R(1, 2, 30, 13, '#8a5a36'); R(10, 3, 20, 11, '#e57373'); R(10, 3, 20, 2, '#f09a9a'); R(2, 4, 7, 9, '#fff'); }
+  else if (k === 'rug') { R(1, 1, 30, 30, '#c07848'); R(3, 3, 26, 26, '#e8c9a0'); R(7, 7, 18, 18, '#c07848'); R(10, 10, 12, 12, '#f2c14e'); }
+  else if (k === 'table') { R(1, 4, 14, 8, '#a8774b'); R(1, 4, 14, 2, '#c49a62'); R(2, 12, 2, 4, '#6b4a2b'); R(12, 12, 2, 4, '#6b4a2b'); }
+  else if (k === 'chair') { R(4, 2, 8, 6, '#8a5a36'); R(3, 8, 10, 4, '#a8774b'); R(4, 12, 2, 4, '#6b4a2b'); R(10, 12, 2, 4, '#6b4a2b'); }
+  else if (k === 'lamp') { R(4, 1, 8, 6, '#f2d26b'); R(5, 2, 6, 3, '#fff4c0'); R(7, 7, 2, 7, '#6b4a2b'); R(4, 14, 8, 2, '#4a3220'); if (Math.floor(T * 2) % 2) R(3, 0, 1, 1, '#fff4c0'); }
+  else if (k === 'plant') { R(4, 10, 8, 6, '#b9473b'); R(4, 10, 8, 2, '#d9583b'); R(3, 3, 4, 7, '#4f9a3a'); R(8, 1, 4, 9, '#6bb36b'); R(6, 5, 3, 5, '#3f7a2a'); }
+  else if (k === 'shelf') { R(1, 0, 14, 16, '#7a5232'); R(2, 1, 12, 14, '#5e3a22'); ['#d9483b', '#5b8fd6', '#6bb36b', '#f2c14e', '#a98be0'].forEach((col, i) => { R(3 + i * 2, 2, 2, 5, col); R(3 + ((i + 2) % 5) * 2, 9, 2, 5, col); }); R(2, 7, 12, 1, '#7a5232'); }
+  else if (k === 'couch') { R(1, 2, 30, 6, '#4f8ac6'); R(1, 8, 30, 6, '#6fb3e6'); R(0, 4, 3, 10, '#4f8ac6'); R(29, 4, 3, 10, '#4f8ac6'); R(10, 9, 1, 5, '#4f8ac6'); R(21, 9, 1, 5, '#4f8ac6'); }
+  else if (k === 'desk') { R(1, 5, 30, 6, '#a8774b'); R(2, 11, 3, 5, '#6b4a2b'); R(27, 11, 3, 5, '#6b4a2b'); R(10, 0, 12, 6, '#5a5f66'); R(11, 1, 10, 4, Math.floor(T * 3) % 2 ? '#8cc8ea' : '#9cd8f8'); }
+  else if (k === 'tank') { R(1, 1, 30, 14, '#5e646b'); R(2, 2, 28, 12, '#8cc8ea'); R(2, 12, 28, 2, '#d8c08f'); const fishes = Object.keys(FISH).filter(f => S.found['fish:' + f]).slice(0, 4); fishes.forEach((f, i) => { const fx = 4 + ((i * 7 + T * (6 + i * 2)) % 22); R(Math.round(fx), 4 + i * 2, 4, 2, FISH[f].c); }); }
+  else if (k === 'trophy') { R(1, 1, 30, 14, '#6b4a2b'); R(2, 2, 28, 12, '#dfeff4'); R(2, 8, 28, 1, '#6b4a2b'); const n = Math.min(8, S.cnt.bosses); for (let i = 0; i < n; i++) { const tx = 3 + (i % 4) * 7, ty = i < 4 ? 3 : 9; R(tx + 1, ty, 4, 3, '#f2c14e'); R(tx + 2, ty + 3, 2, 2, '#b07a12'); } }
+  else if (k === 'tv') { R(1, 1, 30, 12, '#2b2b33'); R(3, 3, 26, 8, ['#5b8fd6', '#6bb36b', '#e57373'][Math.floor(T) % 3]); R(13, 13, 6, 3, '#2b2b33'); }
+}
+function cellFree(k, x, y, ignore) {
+  if (x < 0 || y < 0 || x + fw(k) > ROOM_W || y + fh(k) > ROOM_H) return false;
+  for (const it of S.house.items) {
+    if (it === ignore || !!FURN[it.k].floor !== !!FURN[k].floor) continue;
+    if (x < it.x + fw(it.k) && x + fw(k) > it.x && y < it.y + fh(it.k) && y + fh(k) > it.y) return false;
+  }
+  return true;
+}
+const housePets = {};
+function homePanel() {
+  let h = '<h2>Home</h2>';
+  if (placing) return h + '<div class="card">Tap a spot in the room to place the ' + FURN[placing].n.toLowerCase() + '.</div><button class="btn" id="hCancel" style="width:100%">Cancel</button>';
+  if (selFurn) return h + '<div class="card">' + FURN[selFurn.k].n + '</div><div class="row"><button class="btn b grow" id="hMove">Move</button><button class="btn r grow" id="hAway">Put away</button><button class="btn grow" id="hDone">Done</button></div>';
+  const inv = Object.keys(S.house.inv).filter(k => S.house.inv[k] > 0);
+  h += '<div class="muted tiny">Tap furniture below, then tap a spot in the room. Tap something in the room to move it or put it away. Buy more furniture in the shop.</div>';
+  h += '<h3>Furniture</h3>' + (inv.length ? '<div class="chips">' + inv.map(k => '<div class="chip" data-fu="' + k + '"><img src="' + furnURL(k) + '" alt="">' + FURN[k].n + ' x' + S.house.inv[k] + '</div>').join('') + '</div>' : '<p class="muted">Everything is placed.</p>');
+  if (S.pets.length) h += '<div class="muted tiny" style="margin-top:8px">Your pets hang out here.</div>';
+  return h;
+}
+function furnURL(k) { const key = 'furn' + k; if (urlCache[key]) return urlCache[key]; const c = document.createElement('canvas'); c.width = fw(k) * 16; c.height = fh(k) * 16; drawFurn(c.getContext('2d'), k, 0, 0); return (urlCache[key] = c.toDataURL()); }
+function homeWire() {
+  const c = $('#hCancel'); if (c) c.onclick = () => { placing = null; renderPanel(); };
+  const mv = $('#hMove'); if (mv) mv.onclick = () => { const it = selFurn; S.house.items = S.house.items.filter(x => x !== it); S.house.inv[it.k] = (S.house.inv[it.k] || 0) + 1; placing = it.k; selFurn = null; save(); renderPanel(); };
+  const aw = $('#hAway'); if (aw) aw.onclick = () => { const it = selFurn; S.house.items = S.house.items.filter(x => x !== it); S.house.inv[it.k] = (S.house.inv[it.k] || 0) + 1; selFurn = null; save(); renderPanel(); };
+  const dn = $('#hDone'); if (dn) dn.onclick = () => { selFurn = null; renderPanel(); };
+  document.querySelectorAll('[data-fu]').forEach(b => b.onclick = () => { placing = b.dataset.fu; selFurn = null; renderPanel(); });
+}
+function roomTap(tx, ty) {
+  if (placing) {
+    if (!cellFree(placing, tx, ty)) { toast('That spot is taken', 1); return; }
+    S.house.items.push({ k: placing, x: tx, y: ty }); S.house.inv[placing]--; placing = null; save(); renderPanel(); return;
+  }
+  const hit = S.house.items.slice().reverse().sort((a, b) => !!FURN[a.k].floor - !!FURN[b.k].floor).find(it => tx >= it.x && tx < it.x + fw(it.k) && ty >= it.y && ty < it.y + fh(it.k));
+  selFurn = hit || null; renderPanel();
+}
+function sceneHome(a) {
+  sky(a, '#e8d2a6', '#e8d2a6', 0);
+  const rw = ROOM_W * 16, rh = ROOM_H * 16, x0 = Math.round(a.cx - rw / 2), y0 = Math.round(a.cy - rh / 2 + 8);
+  bx.fillStyle = '#c9a46e'; bx.fillRect(x0 - 6, y0 - 26, rw + 12, rh + 32);
+  bx.fillStyle = '#e8c0a0'; bx.fillRect(x0, y0 - 22, rw, 22); for (let i = 0; i < rw; i += 8) { bx.fillStyle = '#e0b490'; bx.fillRect(x0 + i, y0 - 22, 4, 22); }
+  bx.fillStyle = '#8cc8ea'; bx.fillRect(x0 + 20, y0 - 18, 18, 12); bx.fillRect(x0 + rw - 38, y0 - 18, 18, 12); bx.fillStyle = '#fff'; bx.fillRect(x0 + 28, y0 - 18, 2, 12); bx.fillRect(x0 + rw - 30, y0 - 18, 2, 12);
+  for (let ty = 0; ty < ROOM_H; ty++) for (let tx = 0; tx < ROOM_W; tx++) { bx.fillStyle = (tx + ty) % 2 ? '#b98a5e' : '#c49a62'; bx.fillRect(x0 + tx * 16, y0 + ty * 16, 16, 16); bx.fillStyle = '#a87a50'; bx.fillRect(x0 + tx * 16, y0 + ty * 16 + 15, 16, 1); }
+  const items = S.house.items.slice().sort((p, q) => (!!FURN[q.k].floor - !!FURN[p.k].floor) || p.y - q.y);
+  for (const it of items) { drawFurn(bx, it.k, x0 + it.x * 16, y0 + it.y * 16); if (selFurn === it) { bx.strokeStyle = '#f2c14e'; bx.lineWidth = 1; bx.strokeRect(x0 + it.x * 16 + .5, y0 + it.y * 16 + .5, fw(it.k) * 16 - 1, fh(it.k) * 16 - 1); } }
+  if (placing) { bx.fillStyle = 'rgba(255,255,255,.12)'; for (let ty = 0; ty < ROOM_H; ty++) for (let tx = 0; tx < ROOM_W; tx++) if (cellFree(placing, tx, ty)) bx.fillRect(x0 + tx * 16 + 6, y0 + ty * 16 + 6, 4, 4); }
+  for (const p of S.pets) {
+    const hp = housePets[p.id] || (housePets[p.id] = { x: rnd(20, rw - 20), y: rnd(20, rh - 10), tx: 0, ty: 0, t: 0 });
+    hp.t -= 1 / 60; if (hp.t <= 0) { hp.t = rnd(1.5, 4); hp.tx = rnd(10, rw - 10); hp.ty = rnd(14, rh - 4); }
+    hp.x += (hp.tx - hp.x) * .02; hp.y += (hp.ty - hp.y) * .02;
+    drawPet(bx, p.type, p.evo, x0 + hp.x, y0 + hp.y, 1, T + hp.x, hp.tx < hp.x);
+  }
+  if (S.char) drawChar(bx, S.char, x0 + rw / 2, y0 + rh - 4, 1, T, { hat: S.hat, fit: S.outfit });
+  sceneHits.push({ r: [x0, y0, rw, rh], fn: (sx, sy) => roomTap(Math.floor((sx / SC - x0) / 16), Math.floor((sy / SC - y0) / 16)) });
+}
+
+/* ---------- other scenes ---------- */
+function sceneLot(a, k) {
+  sky(a, '#cfe8f0', '#b8a070', a.cy + 10);
+  hills(a, a.cy + 4, '#a8bd84', 40, 3); bx.fillStyle = '#b8a070'; bx.fillRect(0, a.cy + 12, a.bw, a.bh);
+  for (let i = 0; i < 30; i++) { bx.fillStyle = '#a08858'; bx.fillRect((i * 53) % a.bw, a.cy + 16 + (i * 17) % 60, 3, 2); }
+  bx.fillStyle = '#6b4a2b'; bx.fillRect(a.cx - 2, a.cy - 20, 4, 40); bx.fillStyle = '#fbf1dc'; bx.fillRect(a.cx - 30, a.cy - 34, 60, 22); bx.fillStyle = '#c9b59a'; bx.fillRect(a.cx - 26, a.cy - 28, 50, 2); bx.fillRect(a.cx - 26, a.cy - 22, 36, 2);
+  if (S.char) drawChar(bx, S.char, a.cx + 40, a.cy + 40, 2, T, { hat: S.hat, fit: S.outfit });
+}
+function sceneLibrary(a) {
+  if (!S.built.library) return sceneLot(a);
+  sky(a, '#c8b8a0', '#8a5a36', a.cy + 24);
+  for (let s = 0; s < 3; s++) for (let x = 0; x < a.bw; x += 30) { bx.fillStyle = '#6b4a2b'; bx.fillRect(x, a.cy - 70 + s * 30, 28, 26); for (let b = 0; b < 6; b++) { bx.fillStyle = ['#d9483b', '#5b8fd6', '#6bb36b', '#f2c14e', '#a98be0', '#e8e4da'][(b + s + x) % 6]; bx.fillRect(x + 2 + b * 4, a.cy - 66 + s * 30 + (b % 2), 3, 20); } }
+  bx.fillStyle = '#a8774b'; bx.fillRect(a.cx - 40, a.cy + 10, 80, 10); bx.fillStyle = '#6b4a2b'; bx.fillRect(a.cx - 36, a.cy + 20, 4, 14); bx.fillRect(a.cx + 32, a.cy + 20, 4, 14);
+  bx.fillStyle = '#fbf1dc'; bx.fillRect(a.cx - 10, a.cy + 6, 20, 5); bx.fillStyle = '#c9b59a'; bx.fillRect(a.cx, a.cy + 6, 1, 5);
+  bx.fillStyle = '#f2d26b'; bx.fillRect(a.cx + 24, a.cy - 2, 8, 6); bx.fillStyle = '#6b4a2b'; bx.fillRect(a.cx + 27, a.cy + 4, 2, 6);
+  if (S.char) drawChar(bx, S.char, a.cx, a.cy + 8, 2, T, { hat: S.hat, fit: S.outfit });
+  if (F.running && F.place === 'library' && Math.floor(T * 2) % 2) { bx.fillStyle = '#fff'; bx.fillRect(a.cx + 14, a.cy - 20, 2, 2); }
+}
+function sceneMuseum(a) {
+  if (!S.built.museum) return sceneLot(a);
+  sky(a, '#eeeae0', '#d8d0c0', a.cy + 24);
+  for (let x = 10; x < a.bw; x += 50) { bx.fillStyle = '#d8d4c8'; bx.fillRect(x, a.cy - 80, 8, 104); }
+  const shown = EXHIBITS.flatMap(e => e.items).filter(i => S.museum[i]);
+  const cols = Math.min(7, Math.max(3, Math.floor(a.vw / 26))), startX = a.cx - cols * 13;
+  for (let i = 0; i < cols * 2; i++) {
+    const x = startX + (i % cols) * 26, y = a.cy - 30 + Math.floor(i / cols) * 34;
+    bx.fillStyle = '#9aa3ad'; bx.fillRect(x, y + 14, 22, 12); bx.fillStyle = '#dfeff4'; bx.fillRect(x + 1, y, 20, 14);
+    const it = shown[i]; if (it) { if (it.startsWith('f_')) spr(bx, SPR.fish, fishPal(it.slice(2)), x + 6, y + 5, 1); else if (SPR[it]) spr(bx, SPR[it], CROPPAL, x + 7, y + 4, 1); }
+  }
+  if (S.char) drawChar(bx, S.char, a.cx + cols * 13 + 14, a.cy + 40, 2, T, { hat: S.hat, fit: S.outfit });
+}
+function sceneDojo(a) {
+  if (!S.built.dojo) return sceneLot(a);
+  sky(a, '#a0703f', '#c8a070', a.cy + 20);
+  for (let x = 0; x < a.bw; x += 18) { bx.fillStyle = '#8a5a36'; bx.fillRect(x, 0, 2, a.cy + 20); }
+  for (let y = a.cy + 22; y < a.bh; y += 10) { bx.fillStyle = '#b89060'; bx.fillRect(0, y, a.bw, 1); }
+  bx.fillStyle = '#fbf1dc'; bx.fillRect(a.cx - 30, a.cy - 70, 60, 24); bx.fillStyle = '#2b2118'; bx.fillRect(a.cx - 4, a.cy - 66, 8, 16); bx.fillRect(a.cx - 12, a.cy - 60, 24, 3);
+  const hit = fxT > 0 && fxKind === 'train'; if (fxT > 0) fxT -= 1 / 60;
+  const dx = a.cx + 30 + (hit ? Math.round(Math.sin(T * 60) * 2) : 0);
+  bx.fillStyle = '#6b4a2b'; bx.fillRect(dx - 1, a.cy - 10, 3, 40); bx.fillStyle = '#d8b880'; bx.fillRect(dx - 8, a.cy - 24, 16, 26); bx.fillStyle = '#b89060'; bx.fillRect(dx - 8, a.cy - 14, 16, 2); bx.fillRect(dx - 10, a.cy - 20, 20, 4);
+  if (S.char) drawChar(bx, S.char, a.cx - 4 + (hit ? 4 : 0), a.cy + 30, 2, T, { hat: S.hat, fit: S.outfit });
+}
+function sceneGreenhouse(a) {
+  if (!S.built.greenhouse) return sceneLot(a);
+  sky(a, '#dff4ee', '#8a5a36', a.cy + 30);
+  for (let x = 0; x < a.bw; x += 24) { bx.fillStyle = '#a8c8c0'; bx.fillRect(x, 0, 2, a.cy + 30); }
+  for (let y = 10; y < a.cy + 30; y += 24) { bx.fillStyle = '#a8c8c0'; bx.fillRect(0, y, a.bw, 2); }
+  for (let i = 0; i < 6; i++) { bx.fillStyle = '#4f9a3a'; bx.fillRect(10 + i * 50, a.cy - 20, 10, 40); bx.fillStyle = '#6bb36b'; bx.fillRect(6 + i * 50, a.cy - 28, 18, 12); }
+  const pw = 30, ph = 22, gap = 8, gx = Math.round(a.cx - pw - gap / 2), gy = Math.round(a.cy - 12);
+  S.gh.forEach((p, i) => {
+    const x = gx + (i % 2) * (pw + gap), y = gy + Math.floor(i / 2) * (ph + gap);
+    bx.fillStyle = '#6b4a2b'; bx.fillRect(x - 2, y - 2, pw + 4, ph + 4); bx.fillStyle = '#8a5a36'; bx.fillRect(x, y, pw, ph);
+    if (p.crop) { drawCrop(bx, p, x + pw / 2, y + ph - 2, 2); const k = Math.min(1, p.g / CROPS[p.crop].min); if (k < 1) { bx.fillStyle = '#5e3a22'; bx.fillRect(x + 2, y + ph - 3, pw - 4, 2); bx.fillStyle = '#c8f0a0'; bx.fillRect(x + 2, y + ph - 3, Math.round((pw - 4) * k), 2); } }
+    sceneHits.push({ r: [x, y - 10, pw, ph + 10], fn: (sx, sy) => plotTap(i, sx, sy, S.gh) });
+  });
+  if (S.char) drawChar(bx, S.char, gx + pw * 2 + gap + 18, gy + ph * 2 + gap, 2, T, { hat: S.hat, fit: S.outfit });
+}
+function sceneDock(a) {
+  sky(a, '#cfe8f0', '#5aa6d6', a.cy - 10);
+  hills(a, a.cy - 16, '#a8bd84', 70, 4); bx.fillStyle = '#93b070'; bx.fillRect(0, a.cy - 14, a.bw, 6);
+  bx.fillStyle = '#5aa6d6'; bx.fillRect(0, a.cy - 8, a.bw, a.bh);
+  for (let i = 0; i < 24; i++) { bx.fillStyle = '#8cc8ea'; bx.fillRect(Math.round(((i * 61 + T * 8) % (a.bw + 20)) - 10), a.cy + (i * 13) % 80, 8, 1); }
+  bx.fillStyle = '#a0703f'; bx.fillRect(0, a.cy + 16, a.cx - 6, 12); for (let x = 0; x < a.cx - 6; x += 8) { bx.fillStyle = '#7a5232'; bx.fillRect(x, a.cy + 16, 1, 12); }
+  bx.fillStyle = '#6b4a2b'; bx.fillRect(a.cx - 30, a.cy + 28, 4, 14); bx.fillRect(a.cx - 70, a.cy + 28, 4, 14);
+  if (S.char) drawChar(bx, S.char, a.cx - 18, a.cy + 18, 2, T, { hat: S.hat, fit: S.outfit });
+  const rx = a.cx - 6, ry = a.cy - 6;
+  bx.strokeStyle = '#6b4a2b'; bx.lineWidth = 1; bx.beginPath(); bx.moveTo(a.cx - 10, a.cy - 10); bx.lineTo(rx + 8, ry - 12); bx.stroke();
+  if (FI.phase !== 'idle') {
+    const bobX = a.cx + 34, bobY = a.cy + 20 + (FI.phase === 'bite' ? Math.round(Math.abs(Math.sin(T * 20)) * 3) : Math.round(Math.sin(T * 2)));
+    bx.strokeStyle = 'rgba(255,255,255,.8)'; bx.beginPath(); bx.moveTo(rx + 8, ry - 12); bx.lineTo(bobX, bobY); bx.stroke();
+    bx.fillStyle = '#e05a3a'; bx.fillRect(bobX - 2, bobY - 2, 4, 3); bx.fillStyle = '#fff'; bx.fillRect(bobX - 2, bobY + 1, 4, 2);
+    if (FI.phase === 'bite') { bx.strokeStyle = '#fff'; bx.beginPath(); bx.arc(bobX, bobY + 2, 6 + (T * 20) % 6, 0, Math.PI * 2); bx.stroke(); }
+  }
+  if (FI.lastT > 0) { FI.lastT -= 1 / 60; spr(bx, SPR.fish, fishPal(FI.last), a.cx - 24, a.cy - 26 - Math.round((2 - FI.lastT) * 6), 2); }
+  sceneHits.push({ r: [0, 0, a.bw, a.bh], fn: () => { if (FI.phase !== 'idle') fishAction(); } });
+}
+const SCENES = { library: sceneLibrary, museum: sceneMuseum, dojo: sceneDojo, greenhouse: sceneGreenhouse, home: sceneHome, dock: sceneDock };
+Object.assign(PANELS, { library: [libraryPanel, libraryWire], museum: [museumPanel, museumWire], dojo: [dojoPanel, dojoWire], greenhouse: [greenhousePanel, greenhouseWire], home: [homePanel, homeWire], dock: [dockPanel, dockWire] });
+
+/* ---------- farm servers ---------- */
+const SERVERS = 10;
+function serverCounts() { const c = Array(SERVERS + 1).fill(0); for (const o of (NET.others ? NET.others() : [])) if (o.inFarm && o.server) c[o.server]++; return c; }
+function farmMates() { return (NET.others ? NET.others() : []).filter(o => o.inFarm && o.server === S.farmServer); }
+
+/* ---------- exam raid ---------- */
+function raidKey() { const d = new Date(), m = d.getMonth() + 1; return (m === 12 || m === 5) && d.getDate() <= 21 ? d.getFullYear() + '-' + pad(m) : null; }
+function raidState() {
+  const k = raidKey(); if (!k) return null;
+  if (!S.raid || S.raid.k !== k) S.raid = { k, dmg: 0, won: 0 };
+  const fr = NET.raidFriends ? NET.raidFriends(k) : [];
+  return { k, total: S.raid.dmg + fr.reduce((a, f) => a + f.dmg, 0), hp: 300 + 250 * fr.length, fr, won: S.raid.won, days: 22 - new Date().getDate() };
+}
+function raidHit(n) { const r = raidState(); if (!r || r.won) return; S.raid.dmg += n; NET.raidPub && NET.raidPub(); raidCheck(); }
+function raidCheck() {
+  const r = raidState(); if (!r || r.won || r.total < r.hp) return;
+  S.raid.won = 1; S.raidWins = (S.raidWins || 0) + 1; addCoins(150); addXp(100);
+  if (!S.hats.includes('gradcap')) S.hats.push('gradcap'); found('style:gradcap'); save();
+  overlay('<h2 style="margin:0 0 6px">Exam Titan defeated</h2><p>Your studying took down the exam week raid boss. You got 150 coins, 100 XP and a graduation cap.</p><div class="row" style="justify-content:flex-end"><button class="btn g" id="okR">Yes!</button></div>');
+  $('#okR').onclick = closeOverlay;
+}
+function raidHtml() {
+  const r = raidState(); if (!r) return '';
+  const pct = Math.max(0, 1 - r.total / r.hp);
+  return '<div class="card" style="border-color:#b9473b"><div class="row"><div class="grow" style="font-size:18px">Exam week raid: Exam Titan</div><span class="tag">' + (r.won ? 'Beaten' : r.days + (r.days === 1 ? ' day left' : ' days left')) + '</span></div>' +
+    '<div class="bar" style="margin:8px 0"><i style="width:' + Math.round(pct * 100) + '%"></i></div>' +
+    '<div class="muted tiny">' + Math.min(r.total, r.hp) + ' of ' + r.hp + ' damage. Every focus minute hits it for 1, every quest for 2 and every boss step for 5.' + (r.fr.length ? ' Fighting with ' + r.fr.map(f => esc(f.name)).join(', ') + '.' : ' Friends who join make it stronger but help you hit it.') + ' You did ' + S.raid.dmg + '.</div></div>';
+}
+
+/* ---------- grades and GPA ---------- */
+const LETTER_PTS = { 'A+': 4, A: 4, 'A-': 3.7, 'B+': 3.3, B: 3, 'B-': 2.7, 'C+': 2.3, C: 2, 'C-': 1.7, 'D+': 1.3, D: 1, 'D-': .7, F: 0 };
+function pctLetter(p) { return p >= 93 ? 'A' : p >= 90 ? 'A-' : p >= 87 ? 'B+' : p >= 83 ? 'B' : p >= 80 ? 'B-' : p >= 77 ? 'C+' : p >= 73 ? 'C' : p >= 70 ? 'C-' : p >= 67 ? 'D+' : p >= 60 ? 'D' : 'F'; }
+function parseGrades(text) {
+  const out = [], seen = {};
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim(); if (!line) continue;
+    const pm = line.match(/(\d{2,3}(?:\.\d+)?)\s*%/) || line.match(/\s(\d{2,3}\.\d+)(?=\s|$)/);
+    const lm = line.match(/(?:^|\s)([A-D][+-]?|F)(?=\s|$|\d)/);
+    if (!pm && !lm) continue;
+    const pct = pm ? +pm[1] : null; if (pct !== null && (pct > 110 || pct < 0)) continue;
+    let letter = lm ? lm[1] : null; if (!letter && pct !== null) letter = pctLetter(pct);
+    let cut = line.length; if (pm) cut = Math.min(cut, pm.index); if (lm) cut = Math.min(cut, lm.index);
+    let name = line.slice(0, cut).replace(/\b(mr|mrs|ms|dr|mx)\.?\s+[a-z'-]+(,?\s+[a-z'-]+)?/gi, ' ').replace(/\b(rm|room|period|per)\.?\s*\d+\b/gi, ' ').replace(/^\s*\d+\s*[).:-]?\s*/, '').replace(/[|_*]+/g, ' ').replace(/\s+/g, ' ').replace(/[\s,:;-]+$/, '').trim();
+    if (name.replace(/[^a-z]/gi, '').length < 3) continue;
+    if (/^(gpa|total|term|semester|quarter|grades?|course|class|teacher|attendance|exp|current)\b/i.test(name)) continue;
+    const key = name.toLowerCase(); if (seen[key]) continue; seen[key] = 1;
+    out.push({ name: name.slice(0, 40), letter, pct });
+  }
+  return out;
+}
+function calcGpa(list) {
+  if (!list.length) return { gpa: 0, wgpa: 0 };
+  let u = 0, w = 0;
+  for (const c of list) { const p = LETTER_PTS[c.letter] ?? 0; u += p; const bonus = /\b(ap|ib)\b/i.test(c.name) ? 1 : /\bhonors?\b/i.test(c.name) ? .5 : 0; w += p > 0 ? p + bonus : 0; }
+  return { gpa: Math.round(u / list.length * 100) / 100, wgpa: Math.round(w / list.length * 100) / 100 };
+}
+const belowB = c => (LETTER_PTS[c.letter] ?? 0) < 2.7;
+function applyGrades(list) {
+  const prev = {}; if (S.grades) for (const c of S.grades.list) prev[c.name.toLowerCase()] = c;
+  let coins = S.grades ? 0 : 20, xp = 0; const ups = [];
+  for (const c of list) { const p = prev[c.name.toLowerCase()]; if (p && (LETTER_PTS[c.letter] ?? 0) > (LETTER_PTS[p.letter] ?? 0)) { coins += 25; xp += 40; ups.push(c.name); } }
+  const g = calcGpa(list); S.grades = { list, gpa: g.gpa, wgpa: g.wgpa, at: dayKey() };
+  const low = list.filter(belowB).map(c => c.name.toLowerCase());
+  S.quests = S.quests.filter(q => !q.study || low.includes(q.study.toLowerCase()));
+  let added = 0;
+  for (const c of list.filter(belowB)) if (!S.quests.some(q => q.study && q.study.toLowerCase() === c.name.toLowerCase())) { S.quests.push({ id: uid8(), text: 'Study ' + c.name + ' for 20 minutes', kind: 'daily', size: 'M', streak: 0, created: dayKey(), study: c.name }); added++; }
+  if (coins) addCoins(coins); if (xp) addXp(xp);
+  save(); renderPanel();
+  overlay('<h2 style="margin:0 0 6px">Grades saved</h2><p>GPA ' + g.gpa.toFixed(2) + ' unweighted, ' + g.wgpa.toFixed(2) + ' weighted.</p>' + (ups.length ? '<p>Grades went up in ' + ups.map(esc).join(', ') + '. You earned ' + coins + ' coins and ' + xp + ' XP.</p>' : coins ? '<p>You earned ' + coins + ' coins for your first import.</p>' : '') + (added ? '<p>Added ' + added + ' daily study ' + (added === 1 ? 'quest' : 'quests') + ' for classes below a B. They go away once the grade is a B or higher.</p>' : '') + '<div class="row" style="justify-content:flex-end"><button class="btn g" id="okG">Ok</button></div>');
+  $('#okG').onclick = closeOverlay;
+}
+function gradesBox() {
+  overlay('<h2 style="margin:0 0 6px">Import grades</h2><p class="muted tiny" style="margin:0 0 8px">Open your grades page in PowerSchool or any school app, then paste the text or add a screenshot. Screenshots are read on your device.</p>' +
+    '<textarea id="grText" rows="6" placeholder="Paste your grades here"></textarea>' +
+    '<div class="row" style="margin-top:8px"><label class="btn sm">Add screenshots<input type="file" id="grFile" accept="image/*" multiple hidden></label><span class="muted tiny grow" id="grStat"></span></div>' +
+    '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="grX">Cancel</button><button class="btn g" id="grGo">Find grades</button></div>');
+  $('#grX').onclick = closeOverlay;
+  $('#grFile').onchange = async e => {
+    const files = [...e.target.files]; if (!files.length) return; const st = $('#grStat'); st.textContent = 'Getting the reader ready...';
+    try { const t = await readScreens(files, p => { st.textContent = 'Reading ' + Math.round(p * 100) + '%'; }); $('#grText').value = ($('#grText').value + '\n' + t).trim(); st.textContent = 'Done reading'; }
+    catch (err) { st.textContent = 'Could not read the screenshot. Try pasting the text instead.'; }
+  };
+  $('#grGo').onclick = () => { const l = parseGrades($('#grText').value); if (!l.length) { $('#grStat').textContent = 'No class grades found.'; return; } gradesReview(l); };
+}
+function gradesReview(list) {
+  const draw = () => {
+    const g = calcGpa(list);
+    overlay('<h2 style="margin:0 0 6px">Found ' + list.length + ' classes</h2><p class="muted tiny" style="margin:0 0 6px">GPA ' + g.gpa.toFixed(2) + ' unweighted, ' + g.wgpa.toFixed(2) + ' weighted (AP and IB count 1 extra, honors 0.5). Fix anything that was misread.</p>' +
+      list.map((c, i) => '<div class="card row" style="gap:6px"><input type="text" data-gn="' + i + '" value="' + esc(c.name) + '" maxlength="40" class="grow"><select data-gl="' + i + '" style="border:3px solid #d9b48a;border-radius:6px;padding:6px;background:#fff">' + Object.keys(LETTER_PTS).map(l => '<option' + (l === c.letter ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><button class="x" data-gx="' + i + '">x</button></div>').join('') +
+      '<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="gvX">Cancel</button><button class="btn g" id="gvOk">Save grades</button></div>');
+    const sync = () => { document.querySelectorAll('[data-gn]').forEach(x => list[+x.dataset.gn].name = x.value.trim()); document.querySelectorAll('[data-gl]').forEach(x => list[+x.dataset.gl].letter = x.value); };
+    document.querySelectorAll('[data-gl]').forEach(s => s.onchange = () => { sync(); draw(); });
+    document.querySelectorAll('[data-gx]').forEach(b => b.onclick = () => { sync(); list.splice(+b.dataset.gx, 1); draw(); });
+    $('#gvX').onclick = closeOverlay; $('#gvOk').onclick = () => { sync(); applyGrades(list.filter(c => c.name)); };
+  };
+  draw();
+}
+function gradesHtml() {
+  if (!S.grades) return '<div class="card row"><div class="grow">Grades<div class="muted tiny">Import your grades to track GPA, get rewards when grades go up, and get study quests for classes below a B.</div></div><button class="btn b sm" id="qGrades">Import grades</button></div>';
+  return '<div class="card"><div class="row"><div class="grow" style="font-size:18px">GPA ' + S.grades.gpa.toFixed(2) + ' <span class="muted tiny">' + S.grades.wgpa.toFixed(2) + ' weighted</span></div><button class="btn b sm" id="qGrades">Update grades</button></div><div class="chips" style="margin-top:6px">' +
+    S.grades.list.map(c => '<span class="tag"' + (belowB(c) ? ' style="background:#f8d0d0"' : '') + '>' + esc(c.name) + ' ' + c.letter + '</span>').join('') + '</div></div>';
+}
+
+/* ---------- trading ---------- */
+function tradeKeys() {
+  return ['carrot', 'tomato', 'pumpkin', 'starfruit', 'glowberry', 'moonmelon', 'mushroom', 'berry'].concat(Object.keys(PARTS), Object.keys(FISH).map(k => 'f_' + k));
+}
+const SEED_KEYS = ['tomato', 'pumpkin', 'starfruit', 'glowberry', 'moonmelon'];
+function bundleText(b) {
+  const parts = [];
+  for (const k in (b.items || {})) parts.push(b.items[k] + ' ' + ingName(k).toLowerCase());
+  for (const k in (b.seeds || {})) parts.push(b.seeds[k] + ' ' + ingName(k).toLowerCase() + ' seed');
+  for (const g of (b.gear || [])) parts.push(g.name.toLowerCase());
+  return parts.join(', ') || 'nothing';
+}
+function hasBundle(b) { for (const k in (b.items || {})) if ((S.farm.basket[k] || 0) < b.items[k]) return false; for (const k in (b.seeds || {})) if ((S.farm.seeds[k] || 0) < b.seeds[k]) return false; for (const g of (b.gear || [])) if (!S.gear.items.find(i => i.id === g.id)) return false; return true; }
+function takeBundle(b) { for (const k in (b.items || {})) S.farm.basket[k] -= b.items[k]; for (const k in (b.seeds || {})) S.farm.seeds[k] -= b.seeds[k]; for (const g of (b.gear || [])) { S.gear.items = S.gear.items.filter(i => i.id !== g.id); if (S.gear.wep === g.id) S.gear.wep = null; if (S.gear.arm === g.id) S.gear.arm = null; } }
+function putBundle(b) { for (const k in (b.items || {})) S.farm.basket[k] = (S.farm.basket[k] || 0) + b.items[k]; for (const k in (b.seeds || {})) S.farm.seeds[k] = (S.farm.seeds[k] || 0) + b.seeds[k]; for (const g of (b.gear || [])) S.gear.items.push(Object.assign({}, g, { id: uid8() })); }
+function tradeBox(fid, fname) {
+  const give = { items: {}, seeds: {}, gear: [] }, want = { items: {}, seeds: {} };
+  const draw = () => {
+    const chip = (attr, img, label) => '<div class="chip" ' + attr + '>' + (img ? '<img src="' + img + '" alt="">' : '') + label + '</div>';
+    let h = '<h2 style="margin:0 0 6px">Trade with ' + esc(fname) + '</h2><h3 style="margin-top:4px">You give</h3><div class="card tiny">' + esc(bundleText(give)) + '</div><div class="chips">';
+    for (const k of tradeKeys()) { const n = (S.farm.basket[k] || 0) - (give.items[k] || 0); if (n > 0) h += chip('data-gi="' + k + '"', itemIcon(k), esc(ingName(k)) + ' x' + n); }
+    for (const k of SEED_KEYS) { const n = (S.farm.seeds[k] || 0) - (give.seeds[k] || 0); if (n > 0) h += chip('data-gs="' + k + '"', itemIcon(k), esc(ingName(k)) + ' seed x' + n); }
+    for (const g of S.gear.items) if (!give.gear.includes(g) && g.id !== S.gear.wep && g.id !== S.gear.arm) h += chip('data-gg="' + g.id + '"', itemURL(g), esc(g.name));
+    h += '</div><h3>You want</h3><div class="card tiny">' + esc(bundleText(want)) + '</div><div class="chips">';
+    for (const k of tradeKeys()) h += chip('data-wi="' + k + '"', itemIcon(k), esc(ingName(k)));
+    for (const k of SEED_KEYS) h += chip('data-ws="' + k + '"', itemIcon(k), esc(ingName(k)) + ' seed');
+    h += '</div><div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="tdClear">Clear</button><button class="btn" id="tdX">Cancel</button><button class="btn g" id="tdOk">Send offer</button></div>';
+    overlay(h);
+    document.querySelectorAll('[data-gi]').forEach(b => b.onclick = () => { const k = b.dataset.gi; give.items[k] = (give.items[k] || 0) + 1; draw(); });
+    document.querySelectorAll('[data-gs]').forEach(b => b.onclick = () => { const k = b.dataset.gs; give.seeds[k] = (give.seeds[k] || 0) + 1; draw(); });
+    document.querySelectorAll('[data-gg]').forEach(b => b.onclick = () => { const g = S.gear.items.find(i => i.id === b.dataset.gg); if (g) give.gear.push(g); draw(); });
+    document.querySelectorAll('[data-wi]').forEach(b => b.onclick = () => { const k = b.dataset.wi; want.items[k] = (want.items[k] || 0) + 1; draw(); });
+    document.querySelectorAll('[data-ws]').forEach(b => b.onclick = () => { const k = b.dataset.ws; want.seeds[k] = (want.seeds[k] || 0) + 1; draw(); });
+    $('#tdClear').onclick = () => { give.items = {}; give.seeds = {}; give.gear = []; want.items = {}; want.seeds = {}; draw(); };
+    $('#tdX').onclick = closeOverlay;
+    $('#tdOk').onclick = async () => {
+      if (bundleText(give) === 'nothing' && bundleText(want) === 'nothing') { toast('Pick something to trade', 1); return; }
+      if (!hasBundle(give)) { toast('You do not have those items anymore', 1); return; }
+      $('#tdOk').disabled = true;
+      try { await NET.sendTrade(fid, fname, JSON.parse(JSON.stringify(give)), JSON.parse(JSON.stringify(want))); closeOverlay(); toast('Trade offer sent to ' + esc(fname)); renderPanel(); }
+      catch (e) { toast('Could not send the offer', 1); $('#tdOk').disabled = false; }
+    };
+  };
+  draw();
+}
+
+/* ---------- study links, synced videos, screen share ---------- */
+const MEDIA = { mine: null, watching: null, player: null, cur: null, ytReady: null, pubT: 0, screen: null, viewStream: null };
+function parseMedia(url) {
+  url = (url || '').trim(); if (!url) return null; if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  try { const u = new URL(url); if (!/^https?:$/.test(u.protocol)) return null; } catch (e) { return null; }
+  const m = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/i);
+  return m ? { kind: 'yt', vid: m[1], url } : { kind: 'web', url };
+}
+function loadYT() {
+  return MEDIA.ytReady || (MEDIA.ytReady = new Promise(res => {
+    if (window.YT && window.YT.Player) return res();
+    const prev = window.onYouTubeIframeAPIReady; window.onYouTubeIframeAPIReady = () => { if (prev) prev(); res(); };
+    const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s);
+  }));
+}
+function placeMedia() {
+  const box = $('#media'); if (!box || !box.classList.contains('on')) return;
+  const w = Math.min(view.w - 16, 560), x = view.x + 8 + Math.max(0, (view.w - 16 - w) / 2);
+  box.style.left = x + 'px'; box.style.top = (view.y + 4) + 'px'; box.style.width = w + 'px';
+  const body = $('#mBody'); const h = Math.min(w * 9 / 16, Math.max(120, view.h - 44)); body.style.height = h + 'px';
+}
+function closeMedia(silent) {
+  if (MEDIA.player) { try { MEDIA.player.destroy(); } catch (e) {} MEDIA.player = null; }
+  if (MEDIA.viewStream) { NET.stopViewing && NET.stopViewing(); MEDIA.viewStream = null; }
+  $('#mBody').innerHTML = ''; $('#media').classList.remove('on');
+  const wasMine = !!MEDIA.mine; MEDIA.mine = null; MEDIA.watching = null; MEDIA.cur = null;
+  if (wasMine && !silent) NET.mediaPub && NET.mediaPub(null);
+}
+async function openMedia(m, owner, name) {
+  closeMedia(true);
+  MEDIA.cur = m; if (owner === 'me') MEDIA.mine = m; else MEDIA.watching = owner;
+  const box = $('#media'); box.classList.add('on'); placeMedia();
+  $('#mTitle').textContent = (owner === 'me' ? 'Your link' : 'With ' + name) + (m.kind === 'screen' ? ': screen share' : ': ' + m.url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40));
+  const open = $('#mOpen'); open.style.display = m.kind === 'screen' ? 'none' : ''; if (m.url) open.href = m.url;
+  const body = $('#mBody');
+  if (m.kind === 'yt') {
+    body.innerHTML = '<div id="ytHost" style="width:100%;height:100%"></div>';
+    try {
+      await loadYT();
+      MEDIA.player = new YT.Player('ytHost', { width: '100%', height: '100%', videoId: m.vid, playerVars: { playsinline: 1, rel: 0, modestbranding: 1 },
+        events: { onReady: () => { if (owner !== 'me' && MEDIA.syncTo) applySync(MEDIA.syncTo); }, onStateChange: () => { if (MEDIA.mine) pubMedia(true); } } });
+    } catch (e) { body.innerHTML = '<p style="padding:10px;color:#fff">Could not load the video player. Use Open instead.</p>'; }
+  } else if (m.kind === 'web') {
+    body.innerHTML = '<iframe src="' + esc(m.url) + '" style="width:100%;height:100%;border:0;background:#fff" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation"></iframe><div class="muted tiny" style="position:absolute;bottom:4px;left:8px;right:8px;color:#fff;text-shadow:0 1px 2px #000;pointer-events:none">Blank? This site blocks showing here. Tap Open.</div>';
+  } else if (m.kind === 'screen') {
+    body.innerHTML = '<video id="scrVid" autoplay playsinline muted style="width:100%;height:100%;background:#000"></video>';
+    if (owner === 'me' && MEDIA.screen) $('#scrVid').srcObject = MEDIA.screen;
+  }
+  if (owner === 'me') pubMedia(true);
+}
+function pubMedia(force) {
+  const m = MEDIA.mine; if (!m || !NET.mediaPub) return;
+  const now = performance.now(); if (!force && now - MEDIA.pubT < 3000) return; MEDIA.pubT = now;
+  const st = { kind: m.kind, url: m.url || null, vid: m.vid || null };
+  if (m.kind === 'yt' && MEDIA.player && MEDIA.player.getCurrentTime) { try { st.t = MEDIA.player.getCurrentTime() || 0; st.playing = MEDIA.player.getPlayerState() === 1; } catch (e) {} }
+  NET.mediaPub(st);
+}
+function applySync(s) {
+  MEDIA.syncTo = s;
+  if (!s || s.kind !== 'yt' || !MEDIA.player || !MEDIA.player.seekTo) return;
+  const now = Date.now() + (NET.timeOffset || 0);
+  const target = (s.t || 0) + (s.playing && s.at ? (now - s.at) / 1000 : 0);
+  try {
+    const cur = MEDIA.player.getCurrentTime ? MEDIA.player.getCurrentTime() : 0;
+    if (Math.abs(cur - target) > 2) MEDIA.player.seekTo(target, true);
+    const st = MEDIA.player.getPlayerState();
+    if (s.playing && st !== 1) MEDIA.player.playVideo(); else if (!s.playing && st === 1) MEDIA.player.pauseVideo();
+  } catch (e) {}
+}
+function mediaFromFriend(o) {
+  if (!o || !o.media) return null;
+  return o.media.kind === 'screen' ? { kind: 'screen' } : { kind: o.media.kind, url: o.media.url, vid: o.media.vid };
+}
+function watchFriend(uid) {
+  const o = (NET.others ? NET.others() : []).find(x => x.uid === uid); if (!o || !o.media) { toast('They stopped sharing', 1); return; }
+  const m = mediaFromFriend(o);
+  openMedia(m, uid, o.name).then(() => { if (m.kind === 'yt') applySync(o.media); if (m.kind === 'screen') NET.viewScreen(uid, stream => { MEDIA.viewStream = stream; const v = $('#scrVid'); if (v) v.srcObject = stream; }); });
+}
+function onFriendMedia(o) {
+  if (MEDIA.watching !== o.uid) return;
+  if (!o.media) { closeMedia(true); toast(esc(o.name) + ' stopped sharing'); return; }
+  if (o.media.kind === 'yt') { if (MEDIA.cur && MEDIA.cur.vid !== o.media.vid) watchFriend(o.uid); else applySync(o.media); }
+  else if (MEDIA.cur && (MEDIA.cur.kind !== o.media.kind || MEDIA.cur.url !== o.media.url)) watchFriend(o.uid);
+}
+async function startScreenShare() {
+  if (!NET.on) { toast('Sign in to share your screen with friends', 1); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { toast('Screen sharing only works in a computer browser', 1); return; }
+  try {
+    const s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 10 }, audio: false });
+    MEDIA.screen = s; s.getVideoTracks()[0].addEventListener('ended', stopScreenShare);
+    await openMedia({ kind: 'screen' }, 'me'); NET.screenHost && NET.screenHost(s);
+  } catch (e) { toast('Screen share was cancelled', 1); }
+}
+function stopScreenShare() {
+  if (MEDIA.screen) { MEDIA.screen.getTracks().forEach(t => t.stop()); MEDIA.screen = null; }
+  NET.screenStop && NET.screenStop();
+  if (MEDIA.mine && MEDIA.mine.kind === 'screen') closeMedia();
+}
+const MEDIA_SCENES = { farm: 1, library: 1 };
+function mediaHtml() {
+  let h = '<h3>Study link</h3>';
+  if (MEDIA.mine) h += '<div class="card row"><div class="grow tiny">' + (MEDIA.mine.kind === 'screen' ? 'Sharing your screen' : 'Showing ' + esc(MEDIA.mine.url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40))) + '</div><button class="btn r sm" id="mStop">Stop</button></div>';
+  else h += '<div class="row"><input type="text" id="mUrl" placeholder="Paste a video or website link"><button class="btn b sm" id="mGo">Show</button></div>' +
+    (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && NET.on ? '<button class="btn sm" id="mScreen" style="margin-top:6px;width:100%">Share my screen</button>' : '') +
+    '<div class="muted tiny" style="margin-top:4px">YouTube videos sync for friends who watch with you. Some sites block showing here, so use Open for those.</div>';
+  const mates = farmMates().filter(o => o.media);
+  if (mates.length) h += mates.map(o => '<div class="card row"><div class="grow tiny">' + esc(o.name) + (o.media.kind === 'screen' ? ' is sharing their screen' : o.media.kind === 'yt' ? ' is watching a video' : ' is on ' + esc((o.media.url || '').replace(/^https?:\/\/(www\.)?/, '').slice(0, 30))) + '</div><button class="btn b sm" data-mw="' + o.uid + '">' + (MEDIA.watching === o.uid ? 'Watching' : 'Watch with them') + '</button></div>').join('');
+  return h;
+}
+function mediaWire() {
+  const go = $('#mGo'); if (go) go.onclick = () => { const m = parseMedia($('#mUrl').value); if (!m) { toast('That link does not look right', 1); return; } openMedia(m, 'me').then(renderPanel); };
+  const mu = $('#mUrl'); if (mu) mu.onkeydown = e => { if (e.key === 'Enter' && go) go.onclick(); };
+  const st = $('#mStop'); if (st) st.onclick = () => { if (MEDIA.mine && MEDIA.mine.kind === 'screen') stopScreenShare(); else closeMedia(); renderPanel(); };
+  const sc = $('#mScreen'); if (sc) sc.onclick = () => startScreenShare().then(renderPanel);
+  document.querySelectorAll('[data-mw]').forEach(b => b.onclick = () => watchFriend(b.dataset.mw));
+}
+setInterval(() => { if (MEDIA.mine && MEDIA.mine.kind === 'yt') pubMedia(); }, 3000);
 
 /* ---------- guided tour ---------- */
 const TOUR_STEPS = [
@@ -2224,9 +3277,13 @@ $('#tourSkip').onclick = endTour;
 hud(); bottomBar();
 if (!S.char) charEditor(true); else bossAttacks();
 setInterval(() => { if (!$('#ovl').classList.contains('on')) bossAttacks(); }, 60000);
+setInterval(() => { save(); NET.pushSave && NET.pushSave(); }, 300000);
+setInterval(() => { try { seasonPill(); } catch (e) {} }, 30000);
+$('#mClose').onclick = () => { if (MEDIA.mine && MEDIA.mine.kind === 'screen') stopScreenShare(); else closeMedia(); renderPanel(); };
+{ const rs0 = raidState(); if (rs0 && !rs0.won) setTimeout(() => toast('Exam week raid is on! Study to beat the Exam Titan in the arena.'), 1500); }
 requestAnimationFrame(frame);
 initOnline();
-window.__st = { get S() { return S; }, set S(v) { S = v; migrate(); }, get A() { return A; }, startAdv, genDungeon, genForest, endAdv, addXp, cook, hatch, openBackpack, advEat, parseAssignments, importBox, startTour, get tourI() { return tourI; }, P, F, goTo, enterScene, leaveScene, focusMinute, filterChat, bossAttacks, renderPanel, get mode() { return mode; }, get scene() { return scene; }, tap, NODES, AREAS, SPR };
+window.__st = { get S() { return S; }, set S(v) { S = v; migrate(); }, get A() { return A; }, startAdv, genDungeon, genForest, endAdv, addXp, cook, hatch, openBackpack, advEat, FI, fishAction, parseGrades, applyGrades, calcGpa, raidState, skillTree, achBox, collectionBox, parseMedia, MEDIA, roomTap, get farmLabels() { return farmLabels; }, parseAssignments, importBox, startTour, get tourI() { return tourI; }, P, F, goTo, enterScene, leaveScene, focusMinute, filterChat, bossAttacks, renderPanel, get mode() { return mode; }, get scene() { return scene; }, tap, NODES, AREAS, SPR };
 </script>
 </body>
 </html>
