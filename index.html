@@ -73,6 +73,7 @@ input[type=text],input[type=date],textarea{background:#fff;border:3px solid #d9b
 #media.on{display:block}
 #media .mbar{display:flex;gap:6px;align-items:center;padding:4px 6px;background:var(--paper);font-size:13px}
 #mBody{position:relative;width:100%}
+#saveBtn{position:fixed;left:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:7}
 #chatbox{position:fixed;left:10px;right:10px;bottom:calc(64px + env(safe-area-inset-bottom));z-index:7;display:none;gap:6px}
 #chatbox.on{display:flex}
 .emotes{position:fixed;right:10px;bottom:calc(64px + env(safe-area-inset-bottom));z-index:7;display:none;gap:6px;background:var(--paper);border:3px solid var(--wood2);border-radius:8px;padding:6px}
@@ -101,6 +102,7 @@ input[type=text],input[type=date],textarea{background:#fff;border:3px solid #d9b
 <div class="emotes" id="emotes"></div>
 <div id="tour"><img id="tourImg" alt=""><div class="say"><div id="tourText"></div><div class="row" style="justify-content:flex-end;margin-top:8px"><span class="muted tiny grow" id="tourStep"></span><button class="btn sm" id="tourSkip">Skip</button><button class="btn g sm" id="tourNext">Next</button></div></div></div>
 <div id="media"><div class="mbar"><span id="mTitle" class="grow" style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis"></span><a id="mOpen" target="_blank" rel="noopener" class="btn sm" style="text-decoration:none;color:inherit">Open</a><button class="btn sm" id="mClose">x</button></div><div id="mBody"></div></div>
+<button class="btn sm" id="saveBtn">Save</button>
 <div id="toasts"></div>
 <div id="ovl"><div class="box" id="ovlBox"></div></div>
 <script type="module">
@@ -1611,7 +1613,7 @@ async function initOnline() {
   const unsubAll = () => { subs.forEach(f => f()); subs = []; for (const k in fr) fr[k].off.forEach(f => f()); fr = {}; for (const k in teams) teams[k].off(); teams = {}; for (const k in groups) groups[k].off(); groups = {}; for (const k in tradeOffs) tradeOffs[k](); tradeOffs = {}; trades = {}; };
   NET.signIn = async () => { try { await AU.signInWithPopup(auth, new AU.GoogleAuthProvider()); } catch (e) { if (e.code !== 'auth/popup-closed-by-user') toast('Sign in failed: ' + esc(e.code || e.message), 1); } };
   NET.signOut = async () => { if (me) await remove(R('town/' + me)); await AU.signOut(auth); };
-  NET.pushSave = () => { if (me) set(R('users/' + me + '/save'), { data: JSON.stringify(S), updated: S.updated }).catch(() => {}); };
+  NET.pushSave = () => { if (!me) return Promise.resolve(); const pr = set(R('users/' + me + '/save'), { data: JSON.stringify(S), updated: S.updated }); pr.catch(() => {}); return pr; };
   NET.pubProfile = () => { if (me && S.char) update(R('pub/' + me), { name: S.char.name, char: S.char, hat: S.hat || null, title: S.title || null }); };
   NET.weekMin = () => { if (me) set(R('pub/' + me + '/week'), { k: S.week.k, min: S.week.min }); };
   NET.moved = (force) => {
@@ -3279,6 +3281,18 @@ if (!S.char) charEditor(true); else bossAttacks();
 setInterval(() => { if (!$('#ovl').classList.contains('on')) bossAttacks(); }, 60000);
 setInterval(() => { save(); NET.pushSave && NET.pushSave(); }, 300000);
 setInterval(() => { try { seasonPill(); } catch (e) {} }, 30000);
+$('#saveBtn').onclick = async () => {
+  save(); clearTimeout(saveT);
+  if (!NET.on) { toast('Saved on this device. Sign in to save to your account.'); return; }
+  try { await NET.pushSave(); toast('Saved to your account'); } catch (e) { toast('Saved on this device, but could not reach your account', 1); }
+};
+function placeSave() {
+  const b = $('#saveBtn'); if (!b) return;
+  b.style.display = mode === 'adv' || tourI >= 0 ? 'none' : '';
+  const pn = $('#panel'), land = W >= 760 && W >= H;
+  b.style.bottom = mode === 'scene' && !land && pn.classList.contains('on') ? (pn.offsetHeight + 16) + 'px' : '';
+}
+setInterval(placeSave, 300);
 $('#mClose').onclick = () => { if (MEDIA.mine && MEDIA.mine.kind === 'screen') stopScreenShare(); else closeMedia(); renderPanel(); };
 { const rs0 = raidState(); if (rs0 && !rs0.won) setTimeout(() => toast('Exam week raid is on! Study to beat the Exam Titan in the arena.'), 1500); }
 requestAnimationFrame(frame);
