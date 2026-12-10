@@ -65,6 +65,10 @@ input[type=text],input[type=date],textarea{background:#fff;border:3px solid #d9b
 .toast.bad{background:#f8d0d0}
 @keyframes tin{from{transform:translateY(-10px);opacity:0}}
 .bottom{position:fixed;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;z-index:5}
+#tour{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:15;display:none;gap:10px;align-items:flex-end;max-width:520px;margin:0 auto}
+#tour.on{display:flex}
+#tour img{width:64px;height:88px;image-rendering:pixelated;flex:none}
+#tour .say{background:var(--paper);border:3px solid var(--wood2);border-radius:10px;padding:10px 12px;box-shadow:0 3px 0 var(--wood2);flex:1;font-size:16px;line-height:1.35}
 #chatbox{position:fixed;left:10px;right:10px;bottom:calc(64px + env(safe-area-inset-bottom));z-index:7;display:none;gap:6px}
 #chatbox.on{display:flex}
 .emotes{position:fixed;right:10px;bottom:calc(64px + env(safe-area-inset-bottom));z-index:7;display:none;gap:6px;background:var(--paper);border:3px solid var(--wood2);border-radius:8px;padding:6px}
@@ -90,6 +94,7 @@ input[type=text],input[type=date],textarea{background:#fff;border:3px solid #d9b
 <div class="bottom" id="bottom"></div>
 <div id="chatbox"><input type="text" id="chatIn" maxlength="60" placeholder="Say something" class="grow"><button class="btn g" id="chatSend">Send</button></div>
 <div class="emotes" id="emotes"></div>
+<div id="tour"><img id="tourImg" alt=""><div class="say"><div id="tourText"></div><div class="row" style="justify-content:flex-end;margin-top:8px"><span class="muted tiny grow" id="tourStep"></span><button class="btn sm" id="tourSkip">Skip</button><button class="btn g sm" id="tourNext">Next</button></div></div></div>
 <div id="toasts"></div>
 <div id="ovl"><div class="box" id="ovlBox"></div></div>
 <script type="module">
@@ -412,6 +417,7 @@ function updatePlayer(dt) {
 }
 function arrive() {
   NET.moved && NET.moved(true);
+  if (tourI >= 0) return;
   if (P.dest && AREAS[P.dest] && AREAS[P.dest].node === P.node) enterScene(P.dest);
 }
 function enterScene(area) {
@@ -447,6 +453,7 @@ addEventListener('pointercancel', () => { ptr = null; });
 let camOff = { x: 0, y: 0 };
 function screenToWorld(x, y) { return [x / SC + camOff.x - M, y / SC + camOff.y - M]; }
 function tap(sx, sy) {
+  if (tourI >= 0) return;
   if (mode === 'map') {
     const [wx, wy] = screenToWorld(sx, sy);
     for (const k in AREAS) {
@@ -544,7 +551,7 @@ function charEditor(first) {
   const x = $('#chX'); if (x) x.onclick = closeOverlay;
   $('#chOk').onclick = () => {
     ch.name = filterChat($('#chName').value.trim()).slice(0, 16) || 'Slimey';
-    S.char = ch; save(); closeOverlay(); hud(); NET.pubProfile && NET.pubProfile(); NET.moved && NET.moved(true);
+    S.char = ch; save(); closeOverlay(); hud(); if (first && !S.tourDone) setTimeout(startTour, 400); NET.pubProfile && NET.pubProfile(); NET.moved && NET.moved(true);
   };
   draw();
 }
@@ -1593,7 +1600,7 @@ function openBackpack() {
   let h = '<div class="row" style="gap:12px"><img src="' + charURL(S.char, S.hat, 4, S.outfit) + '" width="64" style="image-rendering:pixelated;background:#a9d47a;border:3px solid var(--wood2);border-radius:8px" alt="">' +
     '<div class="grow"><div style="font-size:20px">' + esc(S.char.name) + '</div><div class="muted">Level ' + S.lvl + '. Health ' + maxHp() + '</div>' +
     '<div class="bar" style="margin-top:4px;height:12px"><i style="width:' + Math.round(S.xp / xpNeed(S.lvl) * 100) + '%;background:#6bb36b"></i></div><div class="muted tiny">' + S.xp + ' of ' + xpNeed(S.lvl) + ' XP</div></div></div>';
-  h += '<button class="btn sm" id="bpEdit" style="margin-top:8px">Change look</button>';
+  h += '<div class="row" style="margin-top:8px"><button class="btn sm" id="bpEdit">Change look</button>' + (mode === 'map' || mode === 'scene' ? '<button class="btn sm" id="bpTour">Replay tour</button>' : '') + '</div>';
   h += '<h3>Equipped</h3><div class="muted">' + esc(w.name) + (w.dmg ? ', ' + w.dmg + ' damage' : '') + '. ' + esc(a.name) + (a.def ? ', ' + a.def + ' defense' : '') + '</div>';
   const items = S.gear.items.slice().sort((x, y) => (x.kind > y.kind ? 1 : -1) || y.tier - x.tier);
   h += '<h3>Gear</h3>' + (items.length ? items.map(it => {
@@ -1609,6 +1616,7 @@ function openBackpack() {
   overlay(h);
   $('#bpX').onclick = closeOverlay;
   $('#bpEdit').onclick = () => charEditor(false);
+  const bt = $('#bpTour'); if (bt) bt.onclick = () => { closeOverlay(); startTour(); };
   document.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => { const it = S.gear.items.find(i => i.id === b.dataset.eq); if (it.kind === 'wep') S.gear.wep = it.id; else S.gear.arm = it.id; save(); openBackpack(); });
   document.querySelectorAll('[data-dr]').forEach(b => b.onclick = () => { S.gear.items = S.gear.items.filter(i => i.id !== b.dataset.dr); save(); openBackpack(); });
   document.querySelectorAll('[data-fit]').forEach(b => b.onclick = () => { const o = OUTFITS[b.dataset.fit]; S.outfit[o.slot] = S.outfit[o.slot] === b.dataset.fit ? null : b.dataset.fit; save(); hud(); NET.moved && NET.moved(true); openBackpack(); });
@@ -2053,13 +2061,46 @@ function advPointerUp(e) {
   if (e.pointerType !== 'touch') A.mouseDown = false;
 }
 
+
+/* ---------- guided tour ---------- */
+const TOUR_STEPS = [
+  [null, n => 'Hi ' + n + '! I am Goop. Welcome to Slime Town. Let me show you around.'],
+  ['quests', () => 'This is the quest board. Pin one-time to-dos or daily and weekly quests. Small, Medium and Big quests pay 5, 12 and 25 coins, and streaks pay bonus coins.'],
+  ['arena', () => 'The boss arena. Turn a big assignment into a boss and split it into steps. Every step you check off hits it. Miss the due date and it steals coins.'],
+  ['farm', () => 'Your farm. Tap Start focusing and your crops grow every minute you stay in the app. You earn coins and XP too. The barn has your kitchen and pets.'],
+  ['shop', () => 'The shop sells seeds, gear, pet eggs, kitchen tools, outfits and boss power-ups.'],
+  ['hall', () => 'The friends hall. Once you sign in you can add friends, climb the weekly focus leaderboard and fight team bosses.'],
+  ['forest', () => 'Past the river is the Wild forest. Fight monsters, find loot, and go deep into the dungeon. Every 5th floor has a boss.'],
+  [null, () => 'Tap any place on the map to walk there, and tap your name at the top for your backpack. Have fun!']
+];
+let tourI = -1;
+function startTour() {
+  if (mode === 'scene') leaveScene();
+  if (mode !== 'map') return;
+  tourI = 0; $('#tourImg').src = charURL({ type: 'slime', color: '#7ad08a' }, 'leaf', 4);
+  $('#tour').classList.add('on'); $('#bottom').style.display = 'none'; tourShow();
+}
+function tourShow() {
+  const [area, text] = TOUR_STEPS[tourI];
+  $('#tourText').textContent = text(S.char ? S.char.name : 'friend');
+  $('#tourStep').textContent = (tourI + 1) + ' of ' + TOUR_STEPS.length;
+  $('#tourNext').textContent = tourI === TOUR_STEPS.length - 1 ? 'Done' : 'Next';
+  if (area) { goTo(area); P.dest = null; }
+}
+function endTour() {
+  tourI = -1; $('#tour').classList.remove('on'); $('#bottom').style.display = '';
+  S.tourDone = 1; save();
+}
+$('#tourNext').onclick = () => { if (tourI < 0) return; if (tourI >= TOUR_STEPS.length - 1) endTour(); else { tourI++; tourShow(); } };
+$('#tourSkip').onclick = endTour;
+
 /* ---------- start ---------- */
 hud(); bottomBar();
 if (!S.char) charEditor(true); else bossAttacks();
 setInterval(() => { if (!$('#ovl').classList.contains('on')) bossAttacks(); }, 60000);
 requestAnimationFrame(frame);
 initOnline();
-window.__st = { get S() { return S; }, set S(v) { S = v; migrate(); }, get A() { return A; }, startAdv, genDungeon, genForest, endAdv, addXp, cook, hatch, openBackpack, advEat, P, F, goTo, enterScene, leaveScene, focusMinute, filterChat, bossAttacks, renderPanel, get mode() { return mode; }, get scene() { return scene; }, tap, NODES, AREAS, SPR };
+window.__st = { get S() { return S; }, set S(v) { S = v; migrate(); }, get A() { return A; }, startAdv, genDungeon, genForest, endAdv, addXp, cook, hatch, openBackpack, advEat, startTour, get tourI() { return tourI; }, P, F, goTo, enterScene, leaveScene, focusMinute, filterChat, bossAttacks, renderPanel, get mode() { return mode; }, get scene() { return scene; }, tap, NODES, AREAS, SPR };
 </script>
 </body>
 </html>
