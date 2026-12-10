@@ -2079,7 +2079,7 @@ const TOUR_STEPS = [
   ['shop', () => 'The shop sells seeds, gear, pet eggs, kitchen tools, outfits and boss power-ups.'],
   ['hall', () => 'The friends hall. Once you sign in you can add friends, climb the weekly focus leaderboard and fight team bosses.'],
   ['forest', () => 'Past the river is the Wild forest. Fight monsters, find loot, and go deep into the dungeon. Every 5th floor has a boss.'],
-  [null, () => 'Tap any place on the map to walk there, and tap your name at the top for your backpack. Have fun!']
+  [null, () => 'Tap any place on the map to walk there, and tap your name at the top for your backpack.' + (FIREBASE_CONFIG && !NET.on ? ' Tap Sign in with Google at the bottom right to save your progress and play with friends.' : '') + ' Have fun!']
 ];
 let tourI = -1;
 function startTour() {
