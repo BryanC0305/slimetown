@@ -593,7 +593,7 @@ function toggleQuest(id, sx, sy) {
 let qForm = { kind: 'once', size: 'S' };
 function questsPanel() {
   const groups = [['daily', 'Daily quests'], ['weekly', 'Weekly quests'], ['once', 'To-dos']];
-  let h = '<h2>Quest board</h2>';
+  let h = '<div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">Quest board</h2><button class="btn b sm" id="qImport">Import from PowerSchool</button></div>';
   h += '<div class="card"><input type="text" id="qText" maxlength="80" placeholder="New quest, like Read 20 pages">' +
     '<div class="seg" style="margin-top:8px" id="qKind"><button data-k="once">One-time</button><button data-k="daily">Daily</button><button data-k="weekly">Weekly</button></div>' +
     '<div class="seg" style="margin-top:8px" id="qSize">' + Object.keys(SIZE).map(k => '<button data-s="' + k + '">' + SIZE[k].n + ' ' + SIZE[k].c + '</button>').join('') + '</div>' +
@@ -606,7 +606,7 @@ function questsPanel() {
       const d = questDone(q), st = liveStreak(q);
       h += '<div class="card row' + (d ? ' done' : '') + '"><button class="chk' + (d ? ' on' : '') + '" data-q="' + q.id + '">' + (d ? 'v' : '') + '</button>' +
         '<div class="grow"><div class="t">' + esc(q.text) + '</div><div class="row tiny" style="gap:6px;margin-top:3px"><span class="tag ' + q.size + '">' + SIZE[q.size].n + ' ' + questReward(q, d ? st : st + 1) + '</span>' +
-        (k !== 'once' ? '<span class="tag">' + (st ? 'Streak ' + st : 'No streak yet') + '</span>' : '') + '</div></div>' +
+        (k !== 'once' ? '<span class="tag">' + (st ? 'Streak ' + st : 'No streak yet') + '</span>' : '') + (q.due && !d ? '<span class="tag"' + (q.due < dayKey() ? ' style="background:#f8d0d0"' : '') + '>' + dueShort(q.due) + '</span>' : '') + '</div></div>' +
         '<button class="x" data-del="' + q.id + '" aria-label="Delete">x</button></div>';
     }
   }
@@ -626,6 +626,7 @@ function questsWire() {
     S.quests.push({ id: uid8(), text: t, kind: qForm.kind, size: qForm.size, streak: 0, created: dayKey() });
     save(); renderPanel(); sceneFx('pin');
   };
+  $('#qImport').onclick = importBox;
   $('#qAdd').onclick = add; $('#qText').onkeydown = e => { if (e.key === 'Enter') add(); };
   document.querySelectorAll('[data-q]').forEach(b => b.onclick = e => { const q = S.quests.find(x => x.id === b.dataset.q); toggleQuest(b.dataset.q, e.clientX, e.clientY); if (q && q.kind === 'once' && q.done) q.doneDay = dayKey(); save(); });
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
@@ -633,6 +634,123 @@ function questsWire() {
     confirmBox('Remove "' + esc(q.text) + '"?', () => { S.quests = S.quests.filter(x => x !== q); save(); renderPanel(); });
   });
 }
+/* ---------- import assignments ---------- */
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+function mkDate(y, mo, d) {
+  mo = +mo; d = +d; if (!mo || !d || mo > 12 || d > 31) return null;
+  const now = new Date();
+  if (y) { y = +y; if (y < 100) y += 2000; }
+  else { y = now.getFullYear(); const t = new Date(y, mo - 1, d); if (t - now > 183 * 864e5) y--; else if (now - t > 183 * 864e5) y++; }
+  return dayKey(new Date(y, mo - 1, d));
+}
+function findDate(line) {
+  let m = line.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/); if (m) return { d: mkDate(m[3], m[1], m[2]), s: m[0] };
+  m = line.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/); if (m) return { d: mkDate(m[1], m[2], m[3]), s: m[0] };
+  m = line.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sept|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/i); if (m) return { d: mkDate(m[3], MONTHS[m[1].toLowerCase()], m[2]), s: m[0] };
+  m = line.match(/^\s*(?:due\s*:?\s*)?(\d{1,2})\/(\d{1,2})\b(?!\/)/i); if (m) return { d: mkDate(null, m[1], m[2]), s: m[0] };
+  return null;
+}
+function cleanName(s) {
+  return s.replace(/\b(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(day|nesday|rsday|urday)?\b\.?/gi, ' ')
+    .replace(/\b\d+(\.\d+)?\s*\/\s*\d+(\.\d+)?\b/g, ' ').replace(/\b\d+(\.\d+)?\s*%/g, ' ')
+    .replace(/\b(due date|due|missing|late|collected|exempt|incomplete|absent|excused|score|grade|flags?|category|assignment|points?|pts)\b:?/gi, ' ')
+    .replace(/\s(--|-|\|)\s/g, ' ').replace(/(^|\s)[A-F][+-]?(?=\s|$)/g, ' ').replace(/[|_*]+/g, ' ')
+    .replace(/\s+/g, ' ').replace(/^[\s.,:;-]+|[\s.,:;-]+$/g, '').trim();
+}
+function sortKind(name) {
+  const l = name.toLowerCase();
+  if (/\b(essay|paper|dbq|leq)\b/.test(l)) return { boss: 'essay' };
+  if (/\b(project|presentation|research|portfolio)\b/.test(l)) return { boss: 'project' };
+  if (/\blab report\b/.test(l)) return { boss: 'lab' };
+  if (/\b(test|exam|midterm|final|unit assessment|summative)\b/.test(l)) return { boss: 'test' };
+  if (/\b(quiz|lab|report|frq|mcq)\b/.test(l)) return { size: 'M' };
+  if (/\b(homework|hw|worksheet|reading|read|practice|classwork|notes|vocab|warm.?up|exit ticket)\b/.test(l)) return { size: 'S' };
+  return { size: 'M' };
+}
+const BOSS_STEPS = {
+  test: ['Review notes', 'Practice problems', 'Final review'],
+  essay: ['Outline', 'First draft', 'Revise', 'Submit'],
+  project: ['Plan it', 'Do the main work', 'Finish and check', 'Turn it in'],
+  lab: ['Write data and results', 'Write analysis', 'Proofread and submit']
+};
+function parseAssignments(text) {
+  const lines = text.split(/\r?\n/).map(x => x.trim()).filter(Boolean), out = [], seen = {}, today = dayKey();
+  for (let i = 0; i < lines.length; i++) {
+    const f = findDate(lines[i]); if (!f || !f.d) continue;
+    let name = cleanName(lines[i].replace(f.s, ' '));
+    if (name.replace(/[^a-z]/gi, '').length < 3 && lines[i + 1] && !findDate(lines[i + 1])) { name = cleanName(lines[i + 1]); i++; }
+    if (name.replace(/[^a-z]/gi, '').length < 3 || f.d < today) continue;
+    name = name.slice(0, 70); const key = name.toLowerCase();
+    if (seen[key] || S.quests.some(q => q.text.toLowerCase() === key && !questDone(q)) || S.bosses.some(b => b.name.toLowerCase() === key)) continue;
+    seen[key] = 1;
+    const k = sortKind(name);
+    const bare = name.replace(/^(homework|hw|classwork|quiz|quizzes|test|tests|exam|essay|project|projects|lab|labs|assessment|summative|formative|practice|participation)\s+/i, '');
+    if (bare.replace(/[^a-z]/gi, '').length >= 3) name = bare;
+    out.push({ name, due: f.d, kind: k.boss ? 'boss' : k.size, bossType: k.boss || 'test' });
+  }
+  return out.sort((a, b) => a.due < b.due ? -1 : 1);
+}
+function dueShort(k) { const d = parseKey(k); return 'Due ' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ' ' + (d.getMonth() + 1) + '/' + d.getDate(); }
+let tessP = null;
+function loadTess() {
+  return tessP || (tessP = new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    s.onload = () => res(window.Tesseract); s.onerror = () => { tessP = null; rej(new Error('load')); }; document.head.appendChild(s);
+  }));
+}
+async function readScreens(files, onProg) {
+  const T = await loadTess();
+  const w = await T.createWorker('eng', 1, { logger: m => { if (m.status === 'recognizing text') onProg(m.progress); } });
+  let out = '';
+  for (let i = 0; i < files.length; i++) { const r = await w.recognize(files[i]); out += r.data.text + '\n'; }
+  await w.terminate(); return out;
+}
+const KIND_ORDER = ['boss', 'B', 'M', 'S'], KIND_NAME = { boss: 'Boss', B: 'Big quest', M: 'Medium quest', S: 'Small quest' };
+function importBox() {
+  overlay('<h2 style="margin:0 0 6px">Import assignments</h2><p class="muted tiny" style="margin:0 0 8px">Open your assignments in PowerSchool, then paste the text or add screenshots. Screenshots are read on your device and never uploaded. Past due work is skipped.</p>' +
+    '<textarea id="impText" rows="6" placeholder="Paste your assignments here"></textarea>' +
+    '<div class="row" style="margin-top:8px"><label class="btn sm">Add screenshots<input type="file" id="impFile" accept="image/*" multiple hidden></label><span class="muted tiny grow" id="impStat"></span></div>' +
+    '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="impX">Cancel</button><button class="btn g" id="impGo">Find assignments</button></div>');
+  $('#impX').onclick = closeOverlay;
+  $('#impFile').onchange = async e => {
+    const files = [...e.target.files]; if (!files.length) return;
+    const st = $('#impStat'), go = $('#impGo'); go.disabled = true; st.textContent = 'Getting the reader ready...';
+    try {
+      const t = await readScreens(files, p => { st.textContent = 'Reading ' + Math.round(p * 100) + '%'; });
+      $('#impText').value = ($('#impText').value + '\n' + t).trim(); st.textContent = 'Done reading ' + files.length + (files.length > 1 ? ' screenshots' : ' screenshot');
+    } catch (err) { st.textContent = 'Could not read the screenshot. Try pasting the text instead.'; }
+    go.disabled = false;
+  };
+  $('#impGo').onclick = () => {
+    const items = parseAssignments($('#impText').value);
+    if (!items.length) { $('#impStat').textContent = 'No upcoming assignments with due dates found.'; return; }
+    importReview(items);
+  };
+}
+function importReview(items) {
+  const draw = () => {
+    overlay('<h2 style="margin:0 0 6px">Found ' + items.length + (items.length === 1 ? ' assignment' : ' assignments') + '</h2><p class="muted tiny" style="margin:0 0 6px">Tap a type to change it. Fix any misread names before adding.</p>' +
+      items.map((it, i) => '<div class="card row" style="gap:6px"><button class="chip' + (it.kind === 'boss' ? ' on' : '') + '" data-ik="' + i + '" style="white-space:nowrap">' + KIND_NAME[it.kind] + '</button>' +
+        '<div class="grow"><input type="text" data-in="' + i + '" value="' + esc(it.name) + '" maxlength="70"><div class="muted tiny">' + dueShort(it.due) + (it.kind === 'boss' ? '. Steps: ' + BOSS_STEPS[it.bossType].join(', ').toLowerCase() : '') + '</div></div><button class="x" data-ix="' + i + '">x</button></div>').join('') +
+      '<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="irX">Cancel</button><button class="btn g" id="irOk"' + (items.length ? '' : ' disabled') + '>Add all</button></div>');
+    const sync = () => document.querySelectorAll('[data-in]').forEach(x => items[+x.dataset.in].name = x.value.trim());
+    document.querySelectorAll('[data-ik]').forEach(b => b.onclick = () => { sync(); const it = items[+b.dataset.ik]; it.kind = KIND_ORDER[(KIND_ORDER.indexOf(it.kind) + 1) % 4]; draw(); });
+    document.querySelectorAll('[data-ix]').forEach(b => b.onclick = () => { sync(); items.splice(+b.dataset.ix, 1); draw(); });
+    $('#irX').onclick = closeOverlay;
+    $('#irOk').onclick = () => {
+      sync(); let nb = 0, nq = 0;
+      for (const it of items) {
+        if (!it.name) continue;
+        if (it.kind === 'boss') { S.bosses.push({ id: uid8(), name: it.name, due: it.due, steps: BOSS_STEPS[it.bossType].map(t => ({ t, done: false })), type: Object.keys(BOSS_TYPES)[Math.floor(Math.random() * 5)], made: dayKey() }); nb++; }
+        else { S.quests.push({ id: uid8(), text: it.name, kind: 'once', size: it.kind, streak: 0, created: dayKey(), due: it.due }); nq++; }
+      }
+      save(); closeOverlay(); renderPanel(); sceneFx('pin');
+      toast('Added ' + nq + (nq === 1 ? ' quest' : ' quests') + (nb ? ' and ' + nb + (nb === 1 ? ' boss' : ' bosses') : ''));
+    };
+  };
+  draw();
+}
+
 function confirmBox(text, yes) {
   overlay('<p style="margin:0 0 14px">' + text + '</p><div class="row" style="justify-content:flex-end"><button class="btn" id="cfN">No</button><button class="btn r" id="cfY">Yes</button></div>');
   $('#cfN').onclick = closeOverlay; $('#cfY').onclick = () => { closeOverlay(); yes(); };
@@ -2108,7 +2226,7 @@ if (!S.char) charEditor(true); else bossAttacks();
 setInterval(() => { if (!$('#ovl').classList.contains('on')) bossAttacks(); }, 60000);
 requestAnimationFrame(frame);
 initOnline();
-window.__st = { get S() { return S; }, set S(v) { S = v; migrate(); }, get A() { return A; }, startAdv, genDungeon, genForest, endAdv, addXp, cook, hatch, openBackpack, advEat, startTour, get tourI() { return tourI; }, P, F, goTo, enterScene, leaveScene, focusMinute, filterChat, bossAttacks, renderPanel, get mode() { return mode; }, get scene() { return scene; }, tap, NODES, AREAS, SPR };
+window.__st = { get S() { return S; }, set S(v) { S = v; migrate(); }, get A() { return A; }, startAdv, genDungeon, genForest, endAdv, addXp, cook, hatch, openBackpack, advEat, parseAssignments, importBox, startTour, get tourI() { return tourI; }, P, F, goTo, enterScene, leaveScene, focusMinute, filterChat, bossAttacks, renderPanel, get mode() { return mode; }, get scene() { return scene; }, tap, NODES, AREAS, SPR };
 </script>
 </body>
 </html>
