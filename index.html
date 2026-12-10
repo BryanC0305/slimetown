@@ -593,7 +593,7 @@ function toggleQuest(id, sx, sy) {
 let qForm = { kind: 'once', size: 'S' };
 function questsPanel() {
   const groups = [['daily', 'Daily quests'], ['weekly', 'Weekly quests'], ['once', 'To-dos']];
-  let h = '<div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">Quest board</h2><button class="btn b sm" id="qImport">Import from PowerSchool</button></div>';
+  let h = '<div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">Quest board</h2><button class="btn b sm" id="qImport">Import assignment lists</button></div>';
   h += '<div class="card"><input type="text" id="qText" maxlength="80" placeholder="New quest, like Read 20 pages">' +
     '<div class="seg" style="margin-top:8px" id="qKind"><button data-k="once">One-time</button><button data-k="daily">Daily</button><button data-k="weekly">Weekly</button></div>' +
     '<div class="seg" style="margin-top:8px" id="qSize">' + Object.keys(SIZE).map(k => '<button data-s="' + k + '">' + SIZE[k].n + ' ' + SIZE[k].c + '</button>').join('') + '</div>' +
@@ -707,7 +707,7 @@ async function readScreens(files, onProg) {
 }
 const KIND_ORDER = ['boss', 'B', 'M', 'S'], KIND_NAME = { boss: 'Boss', B: 'Big quest', M: 'Medium quest', S: 'Small quest' };
 function importBox() {
-  overlay('<h2 style="margin:0 0 6px">Import assignments</h2><p class="muted tiny" style="margin:0 0 8px">Open your assignments in PowerSchool, then paste the text or add screenshots. Screenshots are read on your device and never uploaded. Past due work is skipped.</p>' +
+  overlay('<h2 style="margin:0 0 6px">Import assignments</h2><p class="muted tiny" style="margin:0 0 8px">Open your assignment list from PowerSchool or any school app, then paste the text or add screenshots. Screenshots are read on your device and never uploaded. Past due work is skipped.</p>' +
     '<textarea id="impText" rows="6" placeholder="Paste your assignments here"></textarea>' +
     '<div class="row" style="margin-top:8px"><label class="btn sm">Add screenshots<input type="file" id="impFile" accept="image/*" multiple hidden></label><span class="muted tiny grow" id="impStat"></span></div>' +
     '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="impX">Cancel</button><button class="btn g" id="impGo">Find assignments</button></div>');
