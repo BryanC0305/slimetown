@@ -1619,7 +1619,7 @@ async function initOnline() {
   if (!FIREBASE_CONFIG) return;
   let A, AU, D;
   try { [A, AU, D] = await Promise.all([import(GS + 'firebase-app.js'), import(GS + 'firebase-auth.js'), import(GS + 'firebase-database.js')]); }
-  catch (e) { toast('Could not load online features', 1); return; }
+  catch (e) { NET.loadFailed = true; toast('Could not load online features', 1); return; }
   const app = A.initializeApp(FIREBASE_CONFIG), auth = AU.getAuth(app), db = D.getDatabase(app);
   const { ref, set, update, get, remove, onValue, onDisconnect, runTransaction, serverTimestamp, push, onChildAdded } = D;
   const R = p => ref(db, p);
@@ -1918,7 +1918,7 @@ async function initOnline() {
       NET.raidPub();
       subs.push(onValue(R('.info/connected'), s => { if (s.val()) { onDisconnect(tr).remove(); NET.moved(true); } }));
       hud(); bottomBar(); renderPanel(); toast('Signed in as ' + esc(S.char ? S.char.name : u.displayName || 'you'));
-      if (!S.char) charEditor(true);
+      if (!S.char) charEditor(true); else if ($('#welcome')) { closeOverlay(); P.x = NODES.Q[0]; P.y = NODES.Q[1]; P.node = 'Q'; bossAttacks(); }
     } catch (e) { console.error(e); toast('Online error: ' + esc(e.message), 1); }
   });
   bottomBar();
@@ -3363,7 +3363,21 @@ $('#tourSkip').onclick = endTour;
 
 /* ---------- start ---------- */
 hud(); bottomBar();
-if (!S.char) charEditor(true); else bossAttacks();
+function welcomeBox() {
+  overlay('<div id="welcome" style="text-align:center"><img src="' + charURL({ type: 'slime', color: '#7ad08a' }, 'crown', 6) + '" width="96" style="image-rendering:pixelated" alt=""><h2 style="margin:6px 0">Welcome to Slime Town</h2>' +
+    '<p class="muted" style="margin:0 0 14px">Beat homework bosses, finish quests and grow a farm by focusing. Sign in to keep your progress on every device and play with friends.</p>' +
+    '<button class="btn b" id="wSign" style="width:100%;font-size:18px;padding:12px">Sign in with Google</button>' +
+    '<div class="muted tiny" id="wStat" style="margin-top:8px"></div>' +
+    '<button id="wLocal" style="margin-top:10px;background:none;border:0;color:#8a6440;text-decoration:underline;cursor:pointer;font-size:14px">Play without an account</button></div>');
+  $('#wSign').onclick = async () => {
+    $('#wStat').textContent = 'Opening Google sign in...';
+    if (!NET.signIn) { $('#wStat').textContent = NET.loadFailed ? 'Could not connect right now. You can play without an account and sign in later.' : 'Still loading, try again in a second.'; return; }
+    await NET.signIn();
+    if (!NET.on && $('#wStat')) $('#wStat').textContent = '';
+  };
+  $('#wLocal').onclick = () => charEditor(true);
+}
+if (!S.char) (FIREBASE_CONFIG ? welcomeBox() : charEditor(true)); else bossAttacks();
 setInterval(() => { if (!$('#ovl').classList.contains('on')) bossAttacks(); }, 60000);
 setInterval(() => { save(); NET.pushSave && NET.pushSave(); }, 300000);
 setInterval(() => { try { seasonPill(); } catch (e) {} }, 30000);
