@@ -87,6 +87,28 @@
           ".write": "auth != null && (auth.uid === $host || auth.uid === $viewer)"
         }
       }
+    },
+    "farm": {
+      "$sid": {
+        ".read": "auth != null",
+        "$uid": {
+          ".write": "auth != null && ((auth.uid === $uid && (!newData.exists() || !root.child('kicked').child($sid).child($uid).exists())) || root.child('pservers').child($sid).child('owner').val() === auth.uid)"
+        }
+      }
+    },
+    "pservers": {
+      "$sid": {
+        ".read": "auth != null",
+        ".write": "auth != null && !data.exists() && newData.child('owner').val() === auth.uid"
+      }
+    },
+    "kicked": {
+      "$sid": {
+        "$uid": {
+          ".read": "auth != null && (auth.uid === $uid || root.child('pservers').child($sid).child('owner').val() === auth.uid)",
+          ".write": "auth != null && root.child('pservers').child($sid).child('owner').val() === auth.uid"
+        }
+      }
     }
   }
 }

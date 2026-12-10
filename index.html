@@ -995,8 +995,17 @@ function focusHtml() {
   if (!F.running && inv.length) h += inv.map(g => '<div class="card row"><div class="grow">' + esc(g.name) + ' is leading a group focus</div><button class="btn b sm" data-join="' + g.gid + '">Join</button></div>').join('');
   h += mediaHtml();
   const cnts = serverCounts();
-  h += '<h3>Farm server</h3><div class="chips">' + Array.from({ length: SERVERS }, (_, i) => i + 1).map(i => '<div class="chip' + (S.farmServer === i ? ' on' : '') + '" data-srv="' + i + '">' + i + (cnts[i] ? ' <span class="muted tiny">(' + cnts[i] + ')</span>' : '') + '</div>').join('') + '</div>' +
-    '<div class="muted tiny" style="margin-top:4px">' + (NET.on ? 'Friends who pick the same server farm next to you. Numbers show friends in each server. Everyone keeps their own crops.' : 'Sign in to see friends farming in your server.') + '</div>';
+  const cur = S.farmServer, priv = typeof cur === 'string';
+  h += '<h3>Farm server</h3><div class="chips">' + Array.from({ length: SERVERS }, (_, i) => i + 1).map(i => { const full = cnts[i] >= SERVER_CAP && cur !== i; return '<div class="chip' + (cur === i ? ' on' : '') + '"' + (full ? ' style="opacity:.5"' : ' data-srv="' + i + '"') + '>' + i + (NET.on ? ' <span class="muted tiny">' + (full ? 'full' : cnts[i] + '/' + SERVER_CAP) + '</span>' : '') + '</div>'; }).join('') + '</div>' +
+    '<div class="muted tiny" style="margin-top:4px">' + (NET.on ? 'Anyone signed in who picks the same server farms next to you and can see your status and anything you share. Everyone keeps their own crops.' : 'Sign in to farm with other people in servers.') + '</div>';
+  h += '<h3>Private server</h3>';
+  if (!NET.on) h += '<div class="muted tiny">Sign in to make or join a private server.</div>';
+  else if (priv) {
+    const info = NET.privInfo ? NET.privInfo() : null, owner = !!(info && info.owner === NET.me());
+    h += '<div class="card"><div>Invite code <span style="font-size:22px;letter-spacing:3px">' + esc(cur.slice(2)) + '</span></div><div class="muted tiny">Share this code so people can join.' + (owner ? ' You own this server and can remove people.' : '') + '</div>' +
+      farmMates().map(o => '<div class="lead"><div class="grow">' + esc(o.name) + '</div>' + (owner ? '<button class="btn r sm" data-kick="' + esc(o.uid) + '">Kick</button>' : '') + '</div>').join('') +
+      '<button class="btn sm" id="pvLeave" style="margin-top:6px">Leave private server</button></div>';
+  } else h += '<div class="row"><input type="text" id="pvCode" maxlength="6" placeholder="Invite code" style="text-transform:uppercase"><button class="btn b sm" id="pvJoin">Join</button></div><button class="btn sm" id="pvMake" style="margin-top:6px;width:100%">Make a private server</button>';
   const si = seasonIdx();
   h += '<h3>Seeds</h3><div class="muted tiny">' + SEASONS[si].n + ': ' + SEASONS[si].crops.map(k => ingName(k).toLowerCase()).join(' and ') + ' grow faster, other crops slower. Season changes in ' + seasonLeft() + '.</div><div class="chips" style="margin-top:4px">' + Object.keys(CROPS).filter(k => !CROPS[k].rare || seedCount(k) > 0).map(k => {
     const n = seedCount(k);
@@ -1016,7 +1025,12 @@ function focusWire() {
   const g = $('#fGroup'); if (g) g.onclick = () => { readStatus(); startFocus('farm'); NET.startGroup(); };
   document.querySelectorAll('[data-join]').forEach(b => b.onclick = () => { readStatus(); startFocus('farm'); NET.joinGroup(b.dataset.join); });
   document.querySelectorAll('[data-seed]').forEach(c => c.onclick = () => { S.farm.sel = c.dataset.seed; save(); renderPanel(); });
-  document.querySelectorAll('[data-srv]').forEach(c => c.onclick = () => { S.farmServer = +c.dataset.srv; save(); NET.moved && NET.moved(true); renderPanel(); });
+  document.querySelectorAll('[data-srv]').forEach(c => c.onclick = () => { const v = +c.dataset.srv; if (NET.switchServer) NET.switchServer(v); else { S.farmServer = v; save(); renderPanel(); } });
+  const pm = $('#pvMake'); if (pm) pm.onclick = () => NET.makePrivate();
+  const pj = $('#pvJoin'); if (pj) pj.onclick = () => NET.joinPrivate($('#pvCode').value);
+  const pc = $('#pvCode'); if (pc) pc.onkeydown = e => { if (e.key === 'Enter') NET.joinPrivate(pc.value); };
+  const pl = $('#pvLeave'); if (pl) pl.onclick = () => NET.switchServer(1);
+  document.querySelectorAll('[data-kick]').forEach(b => b.onclick = () => { const o = farmMates().find(x => x.uid === b.dataset.kick); confirmBox('Remove ' + esc(o ? o.name : 'them') + ' from your private server?', () => NET.kick(b.dataset.kick)); });
   mediaWire();
 }
 function farmWire() {
@@ -1438,7 +1452,7 @@ function sceneFarm(a) {
 }
 function farmLabelsDraw() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = "13px 'Pixelify Sans', monospace";
-  ctx.fillStyle = 'rgba(43,33,24,.75)'; const sv = 'Farm server ' + S.farmServer + (NET.on ? '' : ' (sign in to farm with friends)'); const sw = ctx.measureText(sv).width + 14;
+  ctx.fillStyle = 'rgba(43,33,24,.75)'; const sv = serverName() + (NET.on ? '' : ' (sign in to farm with others)'); const sw = ctx.measureText(sv).width + 14;
   ctx.fillRect(view.x + 10, view.y + view.h - 26, sw, 20); ctx.fillStyle = '#fbf1dc'; ctx.textAlign = 'left'; ctx.fillText(sv, view.x + 17, view.y + view.h - 16); ctx.textAlign = 'center';
   for (const l of farmLabels) {
     const sx = l.x * SC, sy = l.y * SC;
@@ -1610,20 +1624,21 @@ async function initOnline() {
   const { ref, set, update, get, remove, onValue, onDisconnect, runTransaction, serverTimestamp, push, onChildAdded } = D;
   const R = p => ref(db, p);
   let me = null, subs = [], fr = {}, reqs = {}, teams = {}, groups = {}, myGroup = null, lastPos = 0, others = {};
-  const unsubAll = () => { subs.forEach(f => f()); subs = []; for (const k in fr) fr[k].off.forEach(f => f()); fr = {}; for (const k in teams) teams[k].off(); teams = {}; for (const k in groups) groups[k].off(); groups = {}; for (const k in tradeOffs) tradeOffs[k](); tradeOffs = {}; trades = {}; };
+  const unsubAll = () => { try { NET.farmStop && NET.farmStop(); } catch (e) {} subs.forEach(f => f()); subs = []; for (const k in fr) fr[k].off.forEach(f => f()); fr = {}; for (const k in teams) teams[k].off(); teams = {}; for (const k in groups) groups[k].off(); groups = {}; for (const k in tradeOffs) tradeOffs[k](); tradeOffs = {}; trades = {}; };
   NET.signIn = async () => { try { await AU.signInWithPopup(auth, new AU.GoogleAuthProvider()); } catch (e) { if (e.code !== 'auth/popup-closed-by-user') toast('Sign in failed: ' + esc(e.code || e.message), 1); } };
-  NET.signOut = async () => { if (me) await remove(R('town/' + me)); await AU.signOut(auth); };
+  NET.signOut = async () => { try { NET.farmStop(); } catch (e) {} if (me) await remove(R('town/' + me)); await AU.signOut(auth); };
   NET.pushSave = () => { if (!me) return Promise.resolve(); const pr = set(R('users/' + me + '/save'), { data: JSON.stringify(S), updated: S.updated }); pr.catch(() => {}); return pr; };
   NET.pubProfile = () => { if (me && S.char) update(R('pub/' + me), { name: S.char.name, char: S.char, hat: S.hat || null, title: S.title || null }); };
   NET.weekMin = () => { if (me) set(R('pub/' + me + '/week'), { k: S.week.k, min: S.week.min }); };
   NET.moved = (force) => {
     if (!me || !S.char) return;
     const now = performance.now(); if (!force && now - lastPos < 350) return; lastPos = now;
+    try { NET.farmSync(); } catch (e) {}
     update(R('town/' + me), { x: Math.round(P.x), y: Math.round(P.y), walk: P.walking, flip: P.flip, name: S.char.name, char: S.char, hat: S.hat || null, focus: F.running, group: myGroup || null, pet: activePet() ? { type: activePet().type, evo: activePet().evo } : null, fit: S.outfit || null, scene: mode === 'scene' ? scene : null, server: S.farmServer || 1, status: F.running && S.status ? S.status : null, title: S.title || null, t: serverTimestamp() });
   };
   NET.emote = k => { if (me) update(R('town/' + me), { emote: k, et: serverTimestamp() }); };
   NET.chat = text => { if (me) update(R('town/' + me), { chat: text, ct: serverTimestamp() }); };
-  NET.focusState = on => { if (me) update(R('town/' + me), { focus: on }); };
+  NET.focusState = on => { if (me) { update(R('town/' + me), { focus: on }); NET.farmPub && NET.farmPub(); } };
   NET.others = () => Object.values(others);
   NET.friendList = () => Object.keys(fr).filter(k => fr[k].mutual).map(k => ({ uid: k, name: (fr[k].pub && fr[k].pub.name) || 'Friend', online: !!fr[k].town, focus: fr[k].town && fr[k].town.focus, status: fr[k].town && fr[k].town.status }));
   NET.requests = () => Object.keys(reqs).filter(k => !(fr[k] && fr[k].mine)).map(k => ({ uid: k, name: reqs[k] }));
@@ -1765,7 +1780,7 @@ async function initOnline() {
   NET.raidFriends = k => { const out = []; for (const id in fr) { const p = fr[id].pub; if (fr[id].mutual && p && p.raid && p.raid.k === k && p.raid.dmg > 0) out.push({ name: p.name, dmg: p.raid.dmg }); } return out; };
   /* shared media and screen */
   NET.timeOffset = 0;
-  NET.mediaPub = st => { if (!me) return; update(R('town/' + me), { media: st ? Object.assign({}, st, { at: serverTimestamp() }) : null }); };
+  NET.mediaPub = st => { if (!me) return; const v = { media: st ? Object.assign({}, st, { at: serverTimestamp() }) : null }; update(R('town/' + me), v); if (farmSid) update(R('farm/' + farmSid + '/' + me), v).catch(() => {}); };
   let hostStream = null, hostPcs = {}, hostOff = null, viewPc = null, viewOffs = [];
   const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] };
   NET.screenHost = stream => {
@@ -1803,6 +1818,75 @@ async function initOnline() {
     viewOffs.push(onChildAdded(R(base + '/hc'), c => { try { viewPc && viewPc.addIceCandidate(c.val()); } catch (e) {} }));
   };
   NET.stopViewing = () => { viewOffs.forEach(f => f()); viewOffs = []; if (viewPc) { const h = viewPc.host; viewPc.close(); viewPc = null; if (me && h) remove(R('rtc/' + h + '/' + me)); } };
+  /* farm servers */
+  let farmSid = null, farmOff = null, farmPeople = {}, farmCnt = {}, cntOffs = [], kickOff = null, privInfo = null, privOff = null;
+  NET.farmPeople = () => Object.keys(farmPeople).filter(k => k !== me).map(k => Object.assign({ uid: k }, farmPeople[k], { ch: farmPeople[k].char || { type: 'slime', color: '#7ad08a' }, name: farmPeople[k].name || 'Player' }));
+  NET.farmCounts = () => farmCnt;
+  NET.privInfo = () => privInfo;
+  function farmEntry() { const ap = activePet(); return { name: S.char ? S.char.name : 'Player', char: S.char || null, hat: S.hat || null, fit: S.outfit || null, pet: ap ? { type: ap.type, evo: ap.evo } : null, title: S.title || null, focus: F.running, status: F.running && S.status ? S.status : null, t: serverTimestamp() }; }
+  NET.farmPub = () => { if (me && farmSid) update(R('farm/' + farmSid + '/' + me), farmEntry()).catch(() => {}); };
+  function farmLeave() {
+    if (farmOff) { farmOff(); farmOff = null; } if (kickOff) { kickOff(); kickOff = null; } if (privOff) { privOff(); privOff = null; }
+    privInfo = null;
+    if (farmSid && me) { const r = R('farm/' + farmSid + '/' + me); onDisconnect(r).cancel(); remove(r).catch(() => {}); }
+    farmSid = null; farmPeople = {};
+  }
+  async function farmEnter() {
+    const sid = sidOf(S.farmServer);
+    if (farmSid === sid) { NET.farmPub(); return; }
+    farmLeave(); if (!me) return;
+    farmSid = sid;
+    const r = R('farm/' + sid + '/' + me);
+    try { await onDisconnect(r).remove(); await set(r, farmEntry()); if (MEDIA.mine) pubMedia(true); } catch (e) { toast('Could not join that server', 1); }
+    farmOff = onValue(R('farm/' + sid), s => {
+      const v = s.val() || {}, prev = {};
+      for (const k in farmPeople) prev[k] = JSON.stringify(farmPeople[k].media || null);
+      farmPeople = v;
+      for (const k in v) if (k !== me && prev[k] !== undefined && prev[k] !== JSON.stringify(v[k].media || null)) onFriendMedia(Object.assign({ uid: k }, v[k], { name: v[k].name || 'Player', media: v[k].media || null }));
+      for (const k in prev) if (!v[k] && MEDIA.watching === k) onFriendMedia({ uid: k, name: 'They', media: null });
+      refreshSocial();
+    }, () => {});
+    if (sid.startsWith('p_')) {
+      privOff = onValue(R('pservers/' + sid), s => { privInfo = s.val(); refreshSocial(); }, () => {});
+      kickOff = onValue(R('kicked/' + sid + '/' + me), s => { if (s.val()) { toast('You were removed from that private server', 1); S.farmServer = 1; save(); farmEnter(); renderPanel(); } }, () => {});
+    }
+  }
+  function watchCounts(on) {
+    if (on && !cntOffs.length) for (let i = 1; i <= SERVERS; i++) cntOffs.push(onValue(R('farm/s' + i), s => { farmCnt['s' + i] = s.exists() ? Object.keys(s.val()).length : 0; refreshSocial(); }, () => {}));
+    if (!on && cntOffs.length) { cntOffs.forEach(f => f()); cntOffs = []; }
+  }
+  NET.farmSync = () => { const inFarm = mode === 'scene' && scene === 'farm'; if (inFarm) { farmEnter(); watchCounts(true); } else { if (farmSid) farmLeave(); watchCounts(false); } };
+  NET.farmStop = () => { farmLeave(); watchCounts(false); };
+  NET.switchServer = async v => {
+    const sid = sidOf(v);
+    if (!sid.startsWith('p_')) {
+      try { const snap = await get(R('farm/' + sid)); const n = snap.exists() ? Object.keys(snap.val()).filter(k => k !== me).length : 0; if (n >= SERVER_CAP) { toast('That server is full', 1); return; } } catch (e) {}
+    }
+    if (MEDIA.watching) closeMedia(true);
+    S.farmServer = v; save();
+    if (mode === 'scene' && scene === 'farm') await farmEnter();
+    renderPanel();
+  };
+  NET.makePrivate = async () => {
+    for (let i = 0; i < 10; i++) {
+      const c = Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 31)]).join('');
+      try { const res = await runTransaction(R('pservers/p_' + c), v => v ? undefined : { owner: me, made: Date.now() }); if (res.committed) { await NET.switchServer('p_' + c); toast('Private server made. Your code is ' + c); return; } } catch (e) { break; }
+    }
+    toast('Could not make a private server. Try again.', 1);
+  };
+  NET.joinPrivate = async code => {
+    code = (code || '').trim().toUpperCase(); if (!/^[A-Z0-9]{6}$/.test(code)) { toast('Codes are 6 letters or numbers', 1); return; }
+    const sid = 'p_' + code;
+    try {
+      const s = await get(R('pservers/' + sid)); if (!s.exists()) { toast('No private server with that code', 1); return; }
+      const k = await get(R('kicked/' + sid + '/' + me)); if (k.val()) { toast('You were removed from that server', 1); return; }
+    } catch (e) { toast('Could not join. Check the code.', 1); return; }
+    await NET.switchServer(sid); toast('Joined private server ' + code);
+  };
+  NET.kick = async uid => {
+    if (!farmSid || !privInfo || privInfo.owner !== me || uid === me) return;
+    try { await set(R('kicked/' + farmSid + '/' + uid), true); await remove(R('farm/' + farmSid + '/' + uid)); toast('Removed them from your server'); } catch (e) { toast('Could not remove them', 1); }
+  };
   AU.onAuthStateChanged(auth, async u => {
     unsubAll(); others = {};
     if (!u) { me = null; NET.on = false; NET.code = null; bottomBar(); renderPanel(); return; }
@@ -2977,9 +3061,11 @@ const SCENES = { library: sceneLibrary, museum: sceneMuseum, dojo: sceneDojo, gr
 Object.assign(PANELS, { library: [libraryPanel, libraryWire], museum: [museumPanel, museumWire], dojo: [dojoPanel, dojoWire], greenhouse: [greenhousePanel, greenhouseWire], home: [homePanel, homeWire], dock: [dockPanel, dockWire] });
 
 /* ---------- farm servers ---------- */
-const SERVERS = 10;
-function serverCounts() { const c = Array(SERVERS + 1).fill(0); for (const o of (NET.others ? NET.others() : [])) if (o.inFarm && o.server) c[o.server]++; return c; }
-function farmMates() { return (NET.others ? NET.others() : []).filter(o => o.inFarm && o.server === S.farmServer); }
+const SERVERS = 10, SERVER_CAP = 20;
+const sidOf = v => typeof v === 'string' ? v : 's' + (v || 1);
+function serverCounts() { const c = Array(SERVERS + 1).fill(0), fc = NET.farmCounts ? NET.farmCounts() : {}; for (let i = 1; i <= SERVERS; i++) c[i] = fc['s' + i] || 0; return c; }
+function farmMates() { return NET.farmPeople ? NET.farmPeople() : (NET.others ? NET.others() : []).filter(o => o.inFarm && o.server === S.farmServer); }
+function serverName() { const v = S.farmServer; return typeof v === 'string' ? 'Private server ' + v.slice(2) : 'Farm server ' + (v || 1); }
 
 /* ---------- exam raid ---------- */
 function raidKey() { const d = new Date(), m = d.getMonth() + 1; return (m === 12 || m === 5) && d.getDate() <= 21 ? d.getFullYear() + '-' + pad(m) : null; }
@@ -3199,7 +3285,7 @@ function mediaFromFriend(o) {
   return o.media.kind === 'screen' ? { kind: 'screen' } : { kind: o.media.kind, url: o.media.url, vid: o.media.vid };
 }
 function watchFriend(uid) {
-  const o = (NET.others ? NET.others() : []).find(x => x.uid === uid); if (!o || !o.media) { toast('They stopped sharing', 1); return; }
+  const o = farmMates().find(x => x.uid === uid); if (!o || !o.media) { toast('They stopped sharing', 1); return; }
   const m = mediaFromFriend(o);
   openMedia(m, uid, o.name).then(() => { if (m.kind === 'yt') applySync(o.media); if (m.kind === 'screen') NET.viewScreen(uid, stream => { MEDIA.viewStream = stream; const v = $('#scrVid'); if (v) v.srcObject = stream; }); });
 }
