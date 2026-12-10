@@ -1606,9 +1606,32 @@ function frame(now) {
 const NET = { on: false };
 function otherAt(wx, wy) { for (const o of (NET.others ? NET.others() : [])) if (Math.abs(o.x - wx) < 8 && wy < o.y + 2 && wy > o.y - 16) return o; return null; }
 function isFresh(s) { return !s.char || ((s.lvl || 1) <= 1 && (s.xp || 0) < 20 && (s.focusTotal || 0) < 5 && (s.coins || 0) < 20 && !(s.quests || []).length); }
+function progressScore(x) { return (x && x.char) ? (x.lvl || 1) * 100000 + (x.xp || 0) * 50 + (x.focusTotal || 0) * 20 + ((x.cnt && x.cnt.quests) || 0) * 30 + Math.min(x.coins || 0, 5000) : 0; }
+function sameSave(a, b) { return a.char && b.char && a.char.name === b.char.name && (a.lvl || 1) === (b.lvl || 1) && (a.focusTotal || 0) === (b.focusTotal || 0) && (a.coins || 0) === (b.coins || 0); }
+function saveLabel(x) { return (x.char ? x.char.name + ', ' : '') + 'Level ' + (x.lvl || 1) + ', ' + (x.coins || 0) + ' coins, ' + fmtMin(x.focusTotal || 0) + ' focused'; }
+function backupSave(x, why) {
+  if (!x || !x.char || isFresh(x)) return;
+  let list = []; try { list = JSON.parse(localStorage.getItem('st-backups')) || []; } catch (e) {}
+  list.unshift({ at: Date.now(), why, label: saveLabel(x), data: JSON.stringify(x) }); list = list.slice(0, 5);
+  try { localStorage.setItem('st-backups', JSON.stringify(list)); } catch (e) {}
+}
+function backupCloud(rs) { backupSave(rs, 'Account save that was replaced'); NET.backupRemote && NET.backupRemote(rs); }
+function restoreBox() {
+  let list = []; try { list = JSON.parse(localStorage.getItem('st-backups')) || []; } catch (e) {}
+  const remote = NET.remoteBackups ? NET.remoteBackups() : [];
+  const all = list.map(b => Object.assign({ src: 'This device' }, b)).concat(remote.map(b => Object.assign({ src: 'Account' }, b)));
+  overlay('<h2 style="margin:0 0 6px">Restore an older save</h2><p class="muted tiny" style="margin:0 0 8px">Your current save: ' + esc(saveLabel(S)) + '. Restoring replaces it (and it gets backed up first).</p>' +
+    (all.length ? all.map((b, i) => '<div class="card"><div>' + esc(b.label) + '</div><div class="muted tiny">' + esc(b.src) + ', ' + esc(b.why || '') + ', ' + new Date(b.at).toLocaleString() + '</div><button class="btn g sm" data-rs="' + i + '" style="margin-top:6px">Restore this</button></div>').join('') : '<p class="muted">No backups yet.</p>') +
+    '<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="rsX">Close</button></div>');
+  $('#rsX').onclick = closeOverlay;
+  document.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => confirmBox('Restore this save?', () => {
+    const pick = all[+b.dataset.rs]; let data; try { data = JSON.parse(pick.data); } catch (e) { toast('That backup is broken', 1); return; }
+    backupSave(S, 'Before restoring a backup'); const owner = S.owner; S = data; S.owner = owner; migrate(); save(); NET.pushSave && NET.pushSave(); hud(); renderPanel(); toast('Save restored');
+  }));
+}
 function chooseSave(rs) {
   return new Promise(res => {
-    const d = x => 'Level ' + (x.lvl || 1) + ', ' + (x.coins || 0) + ' coins, ' + fmtMin(x.focusTotal || 0) + ' focused';
+    const d = saveLabel;
     overlay('<h2 style="margin:0 0 6px">Two saves found</h2><p>This device has a different save than your account. Which one do you want to keep? The other one will be replaced.</p>' +
       '<div class="card"><div>Account save</div><div class="muted tiny">' + d(rs) + '</div><button class="btn g sm" id="csC" style="margin-top:6px">Keep account save</button></div>' +
       '<div class="card"><div>This device</div><div class="muted tiny">' + d(S) + '</div><button class="btn sm" id="csL" style="margin-top:6px">Keep this device</button></div>');
@@ -1627,6 +1650,9 @@ async function initOnline() {
   const unsubAll = () => { try { NET.farmStop && NET.farmStop(); } catch (e) {} subs.forEach(f => f()); subs = []; for (const k in fr) fr[k].off.forEach(f => f()); fr = {}; for (const k in teams) teams[k].off(); teams = {}; for (const k in groups) groups[k].off(); groups = {}; for (const k in tradeOffs) tradeOffs[k](); tradeOffs = {}; trades = {}; };
   NET.signIn = async () => { try { await AU.signInWithPopup(auth, new AU.GoogleAuthProvider()); } catch (e) { if (e.code !== 'auth/popup-closed-by-user') toast('Sign in failed: ' + esc(e.code || e.message), 1); } };
   NET.signOut = async () => { try { NET.farmStop(); } catch (e) {} if (me) await remove(R('town/' + me)); await AU.signOut(auth); };
+  let remoteBk = [];
+  NET.remoteBackups = () => remoteBk;
+  NET.backupRemote = rs => { if (!me || !rs || !rs.char) return; set(R('users/' + me + '/backups/' + Date.now()), { at: Date.now(), why: 'Account save that was replaced', label: saveLabel(rs), data: JSON.stringify(rs) }).catch(() => {}); };
   NET.pushSave = () => { if (!me) return Promise.resolve(); const pr = set(R('users/' + me + '/save'), { data: JSON.stringify(S), updated: S.updated }); pr.catch(() => {}); return pr; };
   NET.pubProfile = () => { if (me && S.char) update(R('pub/' + me), { name: S.char.name, char: S.char, hat: S.hat || null, title: S.title || null }); };
   NET.weekMin = () => { if (me) set(R('pub/' + me + '/week'), { k: S.week.k, min: S.week.min }); };
@@ -1896,9 +1922,15 @@ async function initOnline() {
       const rv = snap.val();
       if (rv && rv.data) {
         const rs = JSON.parse(rv.data);
-        if (S.owner === me) { if (rv.updated > (S.updated || 0)) { S = rs; migrate(); } }
-        else if (isFresh(S) || !rs.char) { if (rs.char) { S = rs; migrate(); } }
-        else if (await chooseSave(rs) === 'cloud') { S = rs; migrate(); }
+        const useCloud = () => { backupSave(S, 'Before loading your account save'); S = rs; migrate(); };
+        const ps = progressScore(S), pr = progressScore(rs);
+        if (!rs.char) {}
+        else if (isFresh(S)) useCloud();
+        else if (sameSave(S, rs)) { if (rv.updated > (S.updated || 0)) useCloud(); }
+        else if (S.owner === me && rv.updated > (S.updated || 0) && pr >= ps) useCloud();
+        else if (S.owner === me && rv.updated <= (S.updated || 0) && ps >= pr) { backupCloud(rs); }
+        else if (await chooseSave(rs) === 'cloud') useCloud();
+        else backupCloud(rs);
       }
       S.owner = me; save(); NET.pushSave();
       let code = (await get(R('pub/' + me + '/code'))).val();
@@ -1914,6 +1946,7 @@ async function initOnline() {
       subs.push(onValue(R('inbox/' + me), s => { const v = s.val() || {}; for (const k in v) if (!reqs[k] && !(fr[k])) toast(esc(v[k]) + ' wants to be friends. Visit the friends hall.'); reqs = v; refreshSocial(); }));
       subs.push(onValue(R('teamIdx/' + me), s => { const v = s.val() || {}; for (const k in v) watchTeam(k); }));
       subs.push(onValue(R('tradeIdx/' + me), s => { const v = s.val() || {}; for (const k in v) watchTrade(k); }));
+      subs.push(onValue(R('users/' + me + '/backups'), s => { const v = s.val() || {}; remoteBk = Object.values(v).sort((a, b) => b.at - a.at).slice(0, 5); }));
       subs.push(onValue(R('.info/serverTimeOffset'), s => { NET.timeOffset = s.val() || 0; }));
       NET.raidPub();
       subs.push(onValue(R('.info/connected'), s => { if (s.val()) { onDisconnect(tr).remove(); NET.moved(true); } }));
@@ -2060,7 +2093,7 @@ function openBackpack() {
     '<div class="grow"><div style="font-size:20px">' + esc(S.char.name) + '</div><div class="muted">Level ' + S.lvl + '. Health ' + maxHp() + '</div>' +
     '<div class="bar" style="margin-top:4px;height:12px"><i style="width:' + Math.round(S.xp / xpNeed(S.lvl) * 100) + '%;background:#6bb36b"></i></div><div class="muted tiny">' + S.xp + ' of ' + xpNeed(S.lvl) + ' XP</div></div></div>';
   h += '<div class="row" style="margin-top:8px"><button class="btn sm" id="bpEdit">Change look</button>' + (mode === 'map' || mode === 'scene' ? '<button class="btn sm" id="bpTour">Replay tour</button>' : '') + '</div>' +
-    '<div class="row wrap" style="margin-top:6px"><button class="btn b sm" id="bpSk">Skills (' + skillPoints() + ')</button><button class="btn b sm" id="bpAch">Achievements</button><button class="btn b sm" id="bpCol">Collection</button></div>' + (S.title ? '<div class="muted tiny" style="margin-top:4px">Title: ' + esc(S.title) + '</div>' : '');
+    '<div class="row wrap" style="margin-top:6px"><button class="btn b sm" id="bpSk">Skills (' + skillPoints() + ')</button><button class="btn b sm" id="bpAch">Achievements</button><button class="btn b sm" id="bpCol">Collection</button><button class="btn sm" id="bpRestore">Restore a save</button></div>' + (S.title ? '<div class="muted tiny" style="margin-top:4px">Title: ' + esc(S.title) + '</div>' : '');
   h += '<h3>Equipped</h3><div class="muted">' + esc(w.name) + (w.dmg ? ', ' + w.dmg + ' damage' : '') + '. ' + esc(a.name) + (a.def ? ', ' + a.def + ' defense' : '') + '</div>';
   const items = S.gear.items.slice().sort((x, y) => (x.kind > y.kind ? 1 : -1) || y.tier - x.tier);
   h += '<h3>Gear</h3>' + (items.length ? items.map(it => {
@@ -2076,7 +2109,7 @@ function openBackpack() {
   overlay(h);
   $('#bpX').onclick = closeOverlay;
   $('#bpEdit').onclick = () => charEditor(false);
-  $('#bpSk').onclick = skillTree; $('#bpAch').onclick = achBox; $('#bpCol').onclick = collectionBox;
+  $('#bpSk').onclick = skillTree; $('#bpAch').onclick = achBox; $('#bpCol').onclick = collectionBox; $('#bpRestore').onclick = restoreBox;
   const bt = $('#bpTour'); if (bt) bt.onclick = () => { closeOverlay(); startTour(); };
   document.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => { const it = S.gear.items.find(i => i.id === b.dataset.eq); if (it.kind === 'wep') S.gear.wep = it.id; else S.gear.arm = it.id; save(); openBackpack(); });
   document.querySelectorAll('[data-dr]').forEach(b => b.onclick = () => { S.gear.items = S.gear.items.filter(i => i.id !== b.dataset.dr); save(); openBackpack(); });
@@ -3380,6 +3413,7 @@ function welcomeBox() {
 if (!S.char) (FIREBASE_CONFIG ? welcomeBox() : charEditor(true)); else bossAttacks();
 setInterval(() => { if (!$('#ovl').classList.contains('on')) bossAttacks(); }, 60000);
 setInterval(() => { save(); NET.pushSave && NET.pushSave(); }, 300000);
+setTimeout(() => { try { const l = JSON.parse(localStorage.getItem('st-backups')) || []; const last = l.find(b => b.why === 'Daily backup'); if (S.char && (!last || Date.now() - last.at > 864e5)) backupSave(S, 'Daily backup'); } catch (e) {} }, 5000);
 setInterval(() => { try { seasonPill(); } catch (e) {} }, 30000);
 $('#saveBtn').onclick = async () => {
   save(); clearTimeout(saveT);
@@ -3397,7 +3431,7 @@ $('#mClose').onclick = () => { if (MEDIA.mine && MEDIA.mine.kind === 'screen') s
 { const rs0 = raidState(); if (rs0 && !rs0.won) setTimeout(() => toast('Exam week raid is on! Study to beat the Exam Titan in the arena.'), 1500); }
 requestAnimationFrame(frame);
 initOnline();
-window.__st = { get S() { return S; }, set S(v) { S = v; migrate(); }, get A() { return A; }, startAdv, genDungeon, genForest, endAdv, addXp, cook, hatch, openBackpack, advEat, NET, charURL, petURL, hud, FI, fishAction, parseGrades, applyGrades, calcGpa, raidState, skillTree, achBox, collectionBox, parseMedia, MEDIA, roomTap, get farmLabels() { return farmLabels; }, parseAssignments, importBox, startTour, get tourI() { return tourI; }, P, F, goTo, enterScene, leaveScene, focusMinute, filterChat, bossAttacks, renderPanel, get mode() { return mode; }, get scene() { return scene; }, tap, NODES, AREAS, SPR };
+window.__st = { get S() { return S; }, set S(v) { S = v; migrate(); }, get A() { return A; }, startAdv, genDungeon, genForest, endAdv, addXp, cook, hatch, openBackpack, advEat, restoreBox, backupSave, NET, charURL, petURL, hud, FI, fishAction, parseGrades, applyGrades, calcGpa, raidState, skillTree, achBox, collectionBox, parseMedia, MEDIA, roomTap, get farmLabels() { return farmLabels; }, parseAssignments, importBox, startTour, get tourI() { return tourI; }, P, F, goTo, enterScene, leaveScene, focusMinute, filterChat, bossAttacks, renderPanel, get mode() { return mode; }, get scene() { return scene; }, tap, NODES, AREAS, SPR };
 </script>
 </body>
 </html>
