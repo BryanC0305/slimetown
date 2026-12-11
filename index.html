@@ -2162,7 +2162,7 @@ function openBackpack() {
     '<div class="grow"><div style="font-size:20px">' + esc(S.char.name) + '</div><div class="muted">Level ' + S.lvl + '. Health ' + maxHp() + '</div>' +
     '<div class="bar" style="margin-top:4px;height:12px"><i style="width:' + Math.round(S.xp / xpNeed(S.lvl) * 100) + '%;background:#6bb36b"></i></div><div class="muted tiny">' + S.xp + ' of ' + xpNeed(S.lvl) + ' XP</div></div></div>';
   h += '<div class="row" style="margin-top:8px"><button class="btn sm" id="bpEdit">Change look</button>' + (mode === 'map' || mode === 'scene' ? '<button class="btn sm" id="bpTour">Replay tour</button>' : '') + '</div>' +
-    '<div class="row wrap" style="margin-top:6px"><button class="btn b sm" id="bpSk">Skills (' + skillPoints() + ')</button><button class="btn b sm" id="bpAch">Achievements</button><button class="btn b sm" id="bpCol">Collection</button><button class="btn sm" id="bpRestore">Restore a save</button>' + (NET.on ? '<button class="btn r sm" id="bpOut">Log out</button>' : '') + '</div>' + (S.title ? '<div class="muted tiny" style="margin-top:4px">Title: ' + esc(S.title) + '</div>' : '');
+    '<div class="row wrap" style="margin-top:6px"><button class="btn b sm" id="bpSk">Skills (' + skillPoints() + ')</button><button class="btn b sm" id="bpAch">Achievements</button><button class="btn b sm" id="bpCol">Collection</button><button class="btn g sm" id="bpBag">Bag</button><button class="btn g sm" id="bpIdx">Item index</button><button class="btn sm" id="bpRestore">Restore a save</button>' + (NET.on ? '<button class="btn r sm" id="bpOut">Log out</button>' : '') + '</div>' + (S.title ? '<div class="muted tiny" style="margin-top:4px">Title: ' + esc(S.title) + '</div>' : '');
   h += '<h3>Equipped</h3><div class="muted">' + esc(w.name) + (w.dmg ? ', ' + w.dmg + ' damage' : '') + '. ' + esc(a.name) + (a.def ? ', ' + a.def + ' defense' : '') + '</div>';
   const items = S.gear.items.slice().sort((x, y) => (x.kind > y.kind ? 1 : -1) || y.tier - x.tier);
   h += '<h3>Gear</h3>' + (items.length ? items.map(it => {
@@ -2178,7 +2178,7 @@ function openBackpack() {
   overlay(h);
   $('#bpX').onclick = closeOverlay;
   $('#bpEdit').onclick = () => charEditor(false);
-  $('#bpSk').onclick = skillTree; $('#bpAch').onclick = achBox; $('#bpCol').onclick = collectionBox; $('#bpRestore').onclick = restoreBox; const bo = $('#bpOut'); if (bo) bo.onclick = logout;
+  $('#bpSk').onclick = skillTree; $('#bpAch').onclick = achBox; $('#bpCol').onclick = collectionBox; $('#bpRestore').onclick = restoreBox; $('#bpBag').onclick = () => bagBox(); $('#bpIdx').onclick = () => indexBox(); const bo = $('#bpOut'); if (bo) bo.onclick = logout;
   const bt = $('#bpTour'); if (bt) bt.onclick = () => { closeOverlay(); startTour(); };
   document.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => { const it = S.gear.items.find(i => i.id === b.dataset.eq); if (it.kind === 'wep') S.gear.wep = it.id; else S.gear.arm = it.id; save(); openBackpack(); });
   document.querySelectorAll('[data-dr]').forEach(b => b.onclick = () => { S.gear.items = S.gear.items.filter(i => i.id !== b.dataset.dr); save(); openBackpack(); });
@@ -2806,6 +2806,113 @@ function collectionBox() {
   overlay(h + '<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="coX">Close</button></div>');
   $('#coX').onclick = closeOverlay;
   document.querySelectorAll('[data-cc]').forEach(b => b.onclick = () => { if (S.colClaim[b.dataset.cc]) return; S.colClaim[b.dataset.cc] = 1; addCoins(50); collectionBox(); });
+}
+
+/* ---------- bag and item index ---------- */
+const SEASON_OF = k => { const out = SEASONS.map((s, i) => s.crops.includes(k) ? s.n : null).filter(Boolean); return out.length ? out.join(' and ') : ''; };
+function ingUses(k) {
+  const out = [];
+  const rs = Object.keys(RECIPES).filter(r => RECIPES[r].need[k]).map(r => RECIPES[r].n);
+  if (rs.length) out.push('Used in ' + rs.join(', ').toLowerCase());
+  if (['carrot', 'tomato', 'pumpkin', 'starfruit', 'berry', 'mushroom'].includes(k) || k.startsWith('f_')) out.push('Pets can eat it');
+  if (EXHIBITS.some(e => e.items.includes(k))) out.push('Can be donated to the museum');
+  return out.join('. ') + '.';
+}
+function itemInfo(cat, k) {
+  if (cat === 'crop') { const c = CROPS[k]; return 'Grows in ' + fmtMin(c.min) + ' of focus' + (SEASON_OF(k) ? ', faster in ' + SEASON_OF(k).toLowerCase() : '') + '. ' + (c.rare ? 'Seeds only come from adventures. ' : c.price ? 'Seeds cost ' + c.price + ' coins. ' : 'Free seeds. ') + ingUses(k); }
+  if (cat === 'fish') { const f = FISH[k.slice(2)]; return 'Caught at the dock' + (f.s.length === 4 ? ' all year' : ' in ' + f.s.map(i => SEASONS[i].n.toLowerCase()).join(' and ')) + (f.w <= 8 ? '. Very rare' : '') + '. ' + ingUses(k); }
+  if (cat === 'ing') return (PARTS[k] ? 'Dropped by monsters on adventures. ' : 'Found in the forest on adventures. ') + ingUses(k);
+  if (cat === 'meal') { const r = RECIPES[k]; return mealEffectText(r) + '. Cook it with ' + (r.tool === 'oven' ? 'an ' : 'a ') + TOOLS[r.tool].n.toLowerCase() + ' using ' + Object.keys(r.need).map(i => r.need[i] + ' ' + ingName(i).toLowerCase()).join(' and ') + (r.lv ? '. Needs level ' + r.lv : '') + '.'; }
+  if (cat === 'tool') { const rs = Object.keys(RECIPES).filter(r => RECIPES[r].tool === k).map(r => RECIPES[r].n.toLowerCase()); return 'Kitchen tool that lets you cook ' + rs.join(', ') + '.' + (TOOLS[k].price ? ' Costs ' + TOOLS[k].price + ' coins' + (TOOLS[k].lv ? ', level ' + TOOLS[k].lv : '') + '.' : ' You start with it.'); }
+  if (cat === 'wep') { const w = WEAPONS[k]; return w.d + '. Base damage ' + w.base + ', attacks every ' + w.cd + 's. Better tiers (' + TIERS.map(t => t.n.toLowerCase()).join(', ') + ') hit harder.'; }
+  if (cat === 'arm') return 'Armor lowers the damage you take on adventures. ' + TIERS[k].n + ' armor gives about ' + (Math.round((1 + k * 2.5) * 10) / 10) + ' defense' + (k ? ' and drops from level ' + TIERS[k].lv + ' areas' : '') + '.';
+  if (cat === 'hat') return 'A hat for your character. Just for looks.' + (HATS[k].price ? ' Costs ' + HATS[k].price + ' coins' + (HATS[k].lv ? ', level ' + HATS[k].lv : '') + '.' : '');
+  if (cat === 'fit') { const o = OUTFITS[k]; return 'A ' + (o.slot === 'cape' ? 'cape' : 'pair of glasses') + ' for your character. Just for looks. Costs ' + o.price + ' coins' + (o.lv ? ', level ' + o.lv : '') + '.'; }
+  if (cat === 'furn') { const f = FURN[k]; return 'Furniture for your home. Takes ' + fw(k) + ' by ' + fh(k) + ' space' + (f.floor ? ' and goes on the floor under other things' : '') + '. Costs ' + f.p + ' coins.' + (k === 'tank' ? ' Shows fish you have caught.' : k === 'trophy' ? ' Shows trophies for bosses you beat.' : ''); }
+  if (cat === 'pet') return PETS[k].n + ': ' + PET_SKILL[k] + '. ' + (PETS[k].rare ? 'Hatches from rare eggs found on adventures.' : 'Hatches from normal eggs.') + ' Pets level up while you focus and evolve at level 5.';
+  if (cat === 'egg') return k === 'rare' ? 'Found on adventures. Hatches into a fox, mini dragon or ghost after 40 focus minutes.' : 'Bought in the shop for 60 coins. Hatches into a pup slime, chick or bunny after 20 focus minutes.';
+  if (cat === 'treat') return 'Makes a pet 30 happier. Happy pets fight better. Costs 10 coins.';
+  if (cat === 'shield') return 'Blocks the next boss attack, so you keep your coins when you miss a day. Costs 40 coins.';
+  if (cat === 'lucky') return 'Doubles the bonus coins for your next homework boss win. Costs 50 coins.';
+  if (cat === 'seed') return 'Plant it on the farm. ' + itemInfo('crop', k);
+  return '';
+}
+function itemIco(cat, k) {
+  if (cat === 'crop' || cat === 'ing' || cat === 'fish' || cat === 'seed') return itemIcon(k);
+  if (cat === 'meal') return mealURL(k);
+  if (cat === 'wep') return itemURL({ kind: 'wep', type: k, tier: 0 });
+  if (cat === 'arm') return itemURL({ kind: 'arm', tier: k });
+  if (cat === 'hat' || cat === 'fit') return colIcon('style:' + k);
+  if (cat === 'furn') return furnURL(k);
+  if (cat === 'pet') return petURL(k, 0);
+  if (cat === 'egg') return sprURL('egg' + (k === 'rare' ? 1 : 0), SPR.egg, { w: '#f4e8d8', s: k === 'rare' ? '#8a4fb0' : '#6bb36b' }, 5);
+  if (cat === 'treat') return sprURL('treat', SPR.heart, { r: '#f2a6c8' }, 5);
+  if (cat === 'shield') return sprURL('shield', SPR.shield, { o: '#5e4430', s: '#8aa0b8', w: '#e8eef4', O: '#5e4430' }, 4);
+  if (cat === 'lucky') return sprURL('lucky', SPR.lucky, { g: '#4f9a3a', s: '#2f6a2a' }, 4);
+  return '';
+}
+function itemRow(cat, k, name, extra) {
+  let ic = ''; try { ic = itemIco(cat, k); } catch (e) {}
+  return '<div class="item">' + (ic ? '<img src="' + ic + '" alt="">' : '<span style="width:42px"></span>') + '<div class="grow"><div>' + esc(name) + (extra ? ' <span class="tag">' + extra + '</span>' : '') + '</div><div class="muted tiny">' + esc(itemInfo(cat, k)) + '</div></div></div>';
+}
+function bagGroups() {
+  const g = [], b = S.farm.basket, add = (n, rows) => { if (rows.length) g.push([n, rows]); };
+  const cropK = Object.keys(CROPS), fishK = Object.keys(FISH).map(k => 'f_' + k);
+  add('Crops', cropK.filter(k => b[k] > 0).map(k => itemRow('crop', k, CROPS[k].n, 'x' + b[k])));
+  add('Fish', fishK.filter(k => b[k] > 0).map(k => itemRow('fish', k, ingName(k), 'x' + b[k])));
+  add('Finds and monster parts', ['mushroom', 'berry'].concat(Object.keys(PARTS)).filter(k => b[k] > 0).map(k => itemRow('ing', k, ingName(k), 'x' + b[k])));
+  add('Seeds', [['carrot', 'unlimited']].concat(Object.keys(S.farm.seeds).filter(k => S.farm.seeds[k] > 0).map(k => [k, 'x' + S.farm.seeds[k]])).map(([k, n]) => itemRow('seed', k, CROPS[k].n + ' seed', n)));
+  add('Meals', Object.keys(S.meals).filter(k => S.meals[k] > 0 && RECIPES[k]).map(k => itemRow('meal', k, RECIPES[k].n, 'x' + S.meals[k])));
+  const pu = []; if (S.shield > 0) pu.push(itemRow('shield', '', 'Shield', 'x' + S.shield)); if (S.lucky > 0) pu.push(itemRow('lucky', '', 'Lucky charm', 'x' + S.lucky)); if (S.treats > 0) pu.push(itemRow('treat', '', 'Pet treat', 'x' + S.treats));
+  add('Power-ups', pu);
+  const eg = S.eggs.filter(e => !e.rare).length, re = S.eggs.length - eg;
+  add('Eggs', [eg ? itemRow('egg', 'n', 'Egg', 'x' + eg) : '', re ? itemRow('egg', 'rare', 'Rare egg', 'x' + re) : ''].filter(Boolean));
+  add('Pets', S.pets.map(p => itemRow('pet', p.type, p.name + ' (level ' + p.lvl + ')', p.id === S.pet ? 'With you' : '')));
+  add('Gear', S.gear.items.slice().sort((x, y) => (x.kind > y.kind ? 1 : -1) || y.tier - x.tier).map(it => { const on = it.id === S.gear.wep || it.id === S.gear.arm; return itemRow(it.kind === 'wep' ? 'wep' : 'arm', it.kind === 'wep' ? it.type : it.tier, it.name + (it.kind === 'wep' ? ', ' + it.dmg + ' damage' : ', ' + it.def + ' defense'), on ? 'On' : ''); }));
+  add('Kitchen tools', Object.keys(S.tools).filter(k => S.tools[k] && TOOLS[k]).map(k => itemRow('tool', k, TOOLS[k].n)));
+  const inv = (S.house && S.house.inv) || {}, placed = {}; for (const it of (S.house && S.house.items) || []) placed[it.k] = (placed[it.k] || 0) + 1;
+  add('Furniture', Object.keys(FURN).filter(k => (inv[k] || 0) + (placed[k] || 0) > 0).map(k => itemRow('furn', k, FURN[k].n, 'x' + ((inv[k] || 0) + (placed[k] || 0)) + (placed[k] ? ', ' + placed[k] + ' placed' : ''))));
+  add('Hats', S.hats.filter(k => HATS[k]).map(k => itemRow('hat', k, HATS[k].n, S.hat === k ? 'On' : '')));
+  add('Outfits', S.hats.filter(k => OUTFITS[k]).map(k => itemRow('fit', k, OUTFITS[k].n, S.outfit[OUTFITS[k].slot] === k ? 'On' : '')));
+  return g;
+}
+function bagBox(open) {
+  const g = bagGroups();
+  let h = '<h2 style="margin:0 0 4px">Bag</h2><p class="muted tiny" style="margin:0 0 6px">' + S.coins + ' coins. Tap a section to open or close it.</p>';
+  h += g.map(([n, rows]) => '<details class="bagSec"' + (open === undefined || open === n ? ' open' : '') + '><summary style="cursor:pointer;font-size:17px;margin-top:8px">' + n + ' <span class="muted tiny">' + rows.length + '</span></summary>' + rows.join('') + '</details>').join('') || '<p class="muted">Your bag is empty.</p>';
+  overlay(h + '<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="bgIdx">Item index</button><button class="btn" id="bgBack">Back</button><button class="btn" id="bgX">Close</button></div>');
+  $('#bgX').onclick = closeOverlay; $('#bgBack').onclick = openBackpack; $('#bgIdx').onclick = () => indexBox();
+}
+const INDEX_CATS = [
+  ['Crops', () => Object.keys(CROPS).map(k => ['crop', k, CROPS[k].n])],
+  ['Fish', () => Object.keys(FISH).map(k => ['fish', 'f_' + k, FISH[k].n])],
+  ['Finds', () => ['mushroom', 'berry'].concat(Object.keys(PARTS)).map(k => ['ing', k, ingName(k)])],
+  ['Meals', () => Object.keys(RECIPES).map(k => ['meal', k, RECIPES[k].n])],
+  ['Kitchen', () => Object.keys(TOOLS).map(k => ['tool', k, TOOLS[k].n])],
+  ['Weapons', () => Object.keys(WEAPONS).map(k => ['wep', k, WEAPONS[k].n[0].toUpperCase() + WEAPONS[k].n.slice(1)])],
+  ['Armor', () => TIERS.map((t, i) => ['arm', i, t.n + ' armor'])],
+  ['Power-ups', () => [['shield', '', 'Shield'], ['lucky', '', 'Lucky charm'], ['treat', '', 'Pet treat']]],
+  ['Pets', () => [['egg', 'n', 'Egg'], ['egg', 'rare', 'Rare egg']].concat(Object.keys(PETS).map(k => ['pet', k, PETS[k].n]))],
+  ['Furniture', () => Object.keys(FURN).map(k => ['furn', k, FURN[k].n])],
+  ['Style', () => Object.keys(HATS).map(k => ['hat', k, HATS[k].n]).concat(Object.keys(OUTFITS).map(k => ['fit', k, OUTFITS[k].n]))]
+];
+let idxCat = 'Crops', idxQ = '';
+function indexBox() {
+  let h = '<h2 style="margin:0 0 4px">Item index</h2><p class="muted tiny" style="margin:0 0 6px">What every item in Slime Town does.</p>' +
+    '<input id="ixQ" placeholder="Search items" value="' + esc(idxQ) + '" style="width:100%;margin-bottom:6px"><div class="chips" id="ixCats">' +
+    INDEX_CATS.map(([n]) => '<div class="chip' + (!idxQ && n === idxCat ? ' on' : '') + '" data-ic="' + n + '">' + n + '</div>').join('') + '</div><div id="ixList" style="margin-top:6px"></div>' +
+    '<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="ixBag">Bag</button><button class="btn" id="ixBack">Back</button><button class="btn" id="ixX">Close</button></div>';
+  overlay(h);
+  const list = () => {
+    const q = idxQ.trim().toLowerCase();
+    let rows = q ? INDEX_CATS.flatMap(([, f]) => f()).filter(r => r[2].toLowerCase().includes(q)) : INDEX_CATS.find(c => c[0] === idxCat)[1]();
+    $('#ixList').innerHTML = rows.length ? rows.map(([c, k, n]) => itemRow(c, k, n)).join('') : '<p class="muted">Nothing found.</p>';
+    document.querySelectorAll('[data-ic]').forEach(b => b.classList.toggle('on', !q && b.dataset.ic === idxCat));
+  };
+  list();
+  $('#ixQ').oninput = e => { idxQ = e.target.value; list(); };
+  document.querySelectorAll('[data-ic]').forEach(b => b.onclick = () => { idxCat = b.dataset.ic; idxQ = ''; $('#ixQ').value = ''; list(); });
+  $('#ixX').onclick = closeOverlay; $('#ixBack').onclick = openBackpack; $('#ixBag').onclick = () => bagBox();
 }
 
 /* ---------- seasons and weather ---------- */
