@@ -3424,17 +3424,122 @@ async function fileText(f, onProg) {
   if (name.endsWith('.pdf') || f.type === 'application/pdf') {
     const lib = await loadLib(LIBS.pdf, 'pdfjsLib'); lib.GlobalWorkerOptions.workerSrc = LIBS.pdfWorker;
     const doc = await lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise; let out = '';
-    for (let i = 1; i <= doc.numPages; i++) { const pg = await doc.getPage(i); const tc = await pg.getTextContent(); let lastY = null; for (const it of tc.items) { const y = it.transform ? it.transform[5] : null; if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) out += '\n'; out += it.str; if (it.hasEOL) out += '\n'; lastY = y; } out += '\n'; onProg && onProg(i / doc.numPages); }
+    for (let i = 1; i <= doc.numPages; i++) { const pg = await doc.getPage(i); const tc = await pg.getTextContent(); let lastY = null; for (const it of tc.items) { const y = it.transform ? it.transform[5] : null; if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) out += '\n'; out += it.str; if (it.hasEOL) out += '\n'; lastY = y; } out += '\n\f\n'; onProg && onProg(i / doc.numPages); }
     return out;
   }
   return await f.text();
 }
+const OBJ_RE = /^(explain|identify|define|describe|interpret|compare|analyze|analyse|discuss|list)\b/i;
+const VERB_RE = /\b(can|are|is|was|were|will|may|has|have|show|shows|use|uses|used|leads|lead|makes|make|focuses|distorts|increased|diffuse|diffuses|feature|features|offer|offers|provide|provides|emphasize|emphasizes|worship|practice|practices|spread|occurs|occur|produces|produce|covers|go|grow|grows|travel|migrate|encounter|put|puts|demonstrate|create|creates|lead to)\b/i;
+const Q_RE = /^(what|how|why|where|when|who|which)\b/i;
+const NOISE_RE = /^(advanced placement|human geography$|unit\s+[ivx\d]+\b|https?:\/\/|www\.)/i;
+function titleCase(s) { return s === s.toUpperCase() && /[A-Z]/.test(s) ? s.toLowerCase().replace(/(^|[\s(\-\/])([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(/'S\b/g, "'s") : s; }
+function wordsOf(s) { return s.split(/\s+/).filter(Boolean).length; }
+function numHeavy(s) { return (s.match(/\d[\d,.]*/g) || []).length >= 2; }
+function inlineCard(s, child) {
+  for (const sep of [' - ', ' – ', ' — ', ': ', ' = ', '\t']) {
+    const k = s.indexOf(sep); if (k > 0 && k < s.length - sep.length) { const t = s.slice(0, k).trim(), d = s.slice(k + sep.length).trim(); if (wordsOf(t) <= 6 && wordsOf(d) >= 1 && !OBJ_RE.test(t)) return { t, d }; }
+  }
+  const m = s.match(/^([A-Za-z][\w' ]{1,60}?)-([A-Za-z].+)$/);
+  if (m) {
+    const t = m[1].trim(), d = m[2].trim(), tw = wordsOf(t), first = d.split(/\s+/)[0];
+    const fl = first.replace(/[^a-z]/gi, '').length;
+    const compound = fl <= 4 || (tw === 1 && t.length < 6) || VERB_RE.test(t);
+    const childOk = !child || (/^[A-Z]/.test(d) && tw >= 2);
+    if (!compound && childOk && tw <= 6 && wordsOf(d) >= 1 && !OBJ_RE.test(t) && !Q_RE.test(t) && !/^(show|use|make)/i.test(t)) return { t, d };
+  }
+  const is = s.match(/^((?:[A-Z][\w'-]*\s?){1,4}?)\s+(is|are)\s+(.{8,})$/);
+  if (is && !OBJ_RE.test(is[1]) && !Q_RE.test(is[1])) return { t: is[1].trim(), d: is[3].trim() };
+  return null;
+}
+function outlineCards(text) {
+  const pages = text.split('\f'), cards = [];
+  for (const page of pages) {
+    const raw = page.split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const items = []; let title = null, numeric = 0, afterNoise = false;
+    let sawBullet = false, droppedTable = 0;
+    for (let line of raw) {
+      let lvl = 0, num = false;
+      if (/^[◦○∘▫]\s*/.test(line)) { lvl = 2; line = line.replace(/^[◦○∘▫]\s*/, ''); }
+      else if (/^[•●▪■‣⁃*-]\s*/.test(line)) { lvl = 1; line = line.replace(/^[•●▪■‣⁃*-]\s*/, ''); }
+      else if (/^\d{1,2}[.)]\s+/.test(line)) { lvl = 2; num = true; line = line.replace(/^\d{1,2}[.)]\s+/, ''); }
+      if (!line) continue;
+      const topic = line.match(/^topic\s*\d+(\.\d+)?\s*:?\s*(.*)$/i);
+      if (topic) { if (!title && topic[2]) title = titleCase(topic[2]); continue; }
+      if (NOISE_RE.test(line) || /https?:\/\//.test(line)) { afterNoise = true; continue; }
+      if (numHeavy(line)) { numeric++; continue; }
+      if (afterNoise && lvl === 0 && /^[a-z]/i.test(line) && !/\s/.test(line)) continue;
+      afterNoise = false;
+      const prev = items[items.length - 1];
+      if (prev && lvl === 0 && (/^[a-z]/.test(line) || /[,(\-]$/.test(prev.s) || / (of|the|and|to|a|an|in|for|on|with|by|from|as|at|or)$/i.test(prev.s))) { prev.s += ' ' + line; continue; }
+      if (lvl === 1) sawBullet = true;
+      if (sawBullet && lvl === 0 && !(prev && prev.num)) { droppedTable++; continue; }
+      items.push({ lvl, s: line, num });
+    }
+    if (numeric >= 3) continue;
+    if (!items.some(it => it.lvl) && items.length >= 7) continue;
+    if (!title && items.length && items[0].lvl === 0 && items[0].s.length <= 60 && (items[0].s === items[0].s.toUpperCase() || items.length > 1)) title = titleCase(items.shift().s);
+    if (title) {
+      const tt = title.toLowerCase(), alt = tt.includes('-') ? tt.split('-').pop().trim() : tt;
+      const k = items.findIndex(it => it.s.toLowerCase() === tt || it.s.toLowerCase() === alt);
+      if (k >= 0) { const body = items.filter((_, i) => i !== k).map(it => it.s); if (body.length) cards.push({ t: items[k].s, d: body.join('; ').slice(0, 400) }); continue; }
+      const nums = items.filter(it => it.num);
+      if (nums.length >= 3) { cards.push({ t: title, d: nums.map((it, i) => (i + 1) + '. ' + it.s).join(' ') }); continue; }
+    }
+    const before = cards.length, usedIdx = new Set(), isChild = new Set();
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i], kids = [];
+      for (let j = i + 1; j < items.length && items[j].lvl > it.lvl; j++) { kids.push(j); isChild.add(j); }
+      if (usedIdx.has(i)) continue;
+      if (kids.length && wordsOf(it.s) <= 8 && !OBJ_RE.test(it.s) && !inlineCard(it.s)) { cards.push({ t: it.s, d: kids.map(j => items[j].s).join('; ') }); kids.forEach(j => usedIdx.add(j)); usedIdx.add(i); }
+    }
+    items.forEach((it, i) => { if (usedIdx.has(i)) return; const c = inlineCard(it.s, isChild.has(i)); if (c) { cards.push(c); usedIdx.add(i); } });
+    for (let i = 0; i + 1 < items.length; i++) {
+      if (usedIdx.has(i) || usedIdx.has(i + 1)) continue;
+      const a = items[i], b = items[i + 1], wa = wordsOf(a.s), wb = wordsOf(b.s);
+      if (a.lvl === b.lvl && wa <= 4 && wb >= 5 && wb >= wa + 2 && !a.s.includes(',') && !OBJ_RE.test(a.s) && !OBJ_RE.test(b.s) && !VERB_RE.test(a.s) && !VERB_RE.test(b.s) && !Q_RE.test(a.s) && /^[A-Z]/.test(b.s)) { cards.push({ t: a.s, d: b.s }); usedIdx.add(i); usedIdx.add(i + 1); i++; }
+    }
+    if (cards.length === before && title) {
+      const body = items.filter((it, i) => !usedIdx.has(i) && !OBJ_RE.test(it.s) && it.s.toLowerCase() !== title.toLowerCase()).map(it => it.s);
+      const d = body.join('; ');
+      if (body.length && d.length <= 320) cards.push({ t: title, d });
+    }
+  }
+  const seen = {}, out = [];
+  for (const c of cards) {
+    const t = titleCase(c.t.replace(/[;:,.\s]+$/, '')), d = c.d.replace(/^[;:,\s]+/, '').trim(); const k = t.toLowerCase();
+    if (!t || !d || seen[k] || t.length > 120) continue; seen[k] = 1;
+    out.push({ t: t.slice(0, 200), d: d.slice(0, 400), k: 0 });
+  }
+  return out;
+}
+
+function parseCsv(text) {
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true; else if (c === ',') { row.push(cur); cur = ''; } else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; } else cur += c;
+  }
+  if (cur || row.length) { row.push(cur); rows.push(row); }
+  return rows.filter(r => r.length >= 2 && r[0].trim() && r[1].trim());
+}
+function looksCsv(text) { const ls = text.split(/\r?\n/).filter(l => l.trim()).slice(0, 20); return ls.length >= 2 && ls.filter(l => /^"[^"]*"\s*,|^[^,\t]{1,200},/.test(l)).length >= ls.length * .7; }
 const SEPS = ['\t', ' - ', ' – ', ' — ', ' = ', ' : ', ': ', ' | ', '|'];
 function parseCards(text) {
+  if (looksCsv(text)) {
+    const rows = parseCsv(text);
+    if (rows.length && /^(front|term|question|word)$/i.test(rows[0][0].trim()) && /^(back|definition|answer|meaning)$/i.test(rows[0][1].trim())) rows.shift();
+    return rows.slice(0, 300).map(r => ({ t: r[0].trim().slice(0, 200), d: r.slice(1).join(', ').trim().slice(0, 400), k: 0 }));
+  }
+  if (text.includes('\f') || /[\u2022\u25E6\u25CF]/.test(text)) { const oc = outlineCards(text); if (oc.length >= 2) return oc.slice(0, 300); }
+  return simpleCards(text);
+}
+function simpleCards(text) {
   const lines = text.split(/\r?\n/).map(l => l.trim().replace(/^[-*•\d]+[.)]?\s+/, '')).filter(l => l.length > 1);
   if (!lines.length) return [];
   const cards = [], used = new Set();
-  const isCsv = lines.filter(l => /^"?[^,]+"?,\s*"?.+/.test(l)).length > lines.length * .7 && !lines.some(l => l.includes('\t'));
+  const isCsv = false;
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]; let t = null, d = null;
     if (isCsv) { const m = l.match(/^"?([^",]+)"?\s*,\s*"?(.+?)"?$/); if (m) { t = m[1]; d = m[2]; } }
@@ -3477,8 +3582,9 @@ function studyImportHtml() {
   return '<div class="row"><button class="btn sm" data-sv="list">&lt; Back</button><h2 class="grow" style="margin:0 0 0 8px">New set</h2></div>' +
     '<input type="text" id="siName" maxlength="40" placeholder="Set name, like AP HuG Unit 3" style="margin-top:8px">' +
     '<textarea id="siText" rows="7" placeholder="Paste notes here. Put each term and its meaning on one line, like:&#10;Rural: in the countryside&#10;Urban - in a city&#10;Or put the term on one line and the meaning on the next." style="margin-top:6px"></textarea>' +
-    '<div class="row" style="margin-top:6px"><label class="btn sm">Add files<input type="file" id="siFile" accept=".txt,.csv,.docx,.pdf,image/*" multiple hidden></label><span class="muted tiny grow" id="siStat">Text, Word, PDF or photos of notes</span></div>' +
-    '<button class="btn g" id="siGo" style="width:100%;margin-top:10px">Make flashcards</button>';
+    '<div class="row" style="margin-top:6px"><label class="btn sm">Add files<input type="file" id="siFile" accept=".txt,.csv,.tsv,.docx,.pdf,image/*" multiple hidden></label><span class="muted tiny grow" id="siStat">Text, Word, PDF or photos of notes</span></div>' +
+    '<button class="btn g" id="siGo" style="width:100%;margin-top:10px">Make flashcards</button>' +
+    '<div class="card tiny" style="margin-top:10px"><b style="font-weight:600">Tip:</b> Slides and PDFs with lots of pictures, charts or tables turn into weak cards here. For the best set, give the file to an AI like Claude and ask: "Turn this into flashcards as a CSV with front and back columns, and describe what the pictures and charts show." Then upload or paste that CSV here.</div>';
 }
 function studyReviewHtml() {
   const c = studyView.cards;
@@ -3620,7 +3726,7 @@ function sceneStudy(a) {
   const bw = Math.min(150, a.vw - 30), bx0 = Math.round(a.cx - bw / 2), by0 = a.cy - 70;
   bx.fillStyle = '#6b4a2b'; bx.fillRect(bx0 - 4, by0 - 4, bw + 8, 58); bx.fillStyle = '#2f4a3a'; bx.fillRect(bx0, by0, bw, 50);
   const d = deck(); const lines = d ? [d.name, d.cards.length + ' cards'] : ['Study center', 'Pick a set'];
-  bx.fillStyle = '#e8eef4'; for (let i = 0; i < 4; i++) bx.fillRect(bx0 + 8, by0 + 10 + i * 9, Math.round((bw - 16) * (.9 - i * .17)), 2);
+  bx.fillStyle = '#e8eef4'; for (let i = 3; i < 5; i++) bx.fillRect(bx0 + 8, by0 + 10 + i * 8, Math.round((bw - 16) * (.9 - i * .17)), 1);
   bx.fillStyle = '#fbf1dc'; bx.fillRect(bx0 + bw - 20, by0 + 42, 10, 3);
   for (let i = 0; i < 3; i++) { const x = Math.round(a.cx - 60 + i * 44); bx.fillStyle = '#a8774b'; bx.fillRect(x, a.cy + 6, 32, 8); bx.fillStyle = '#6b4a2b'; bx.fillRect(x + 2, a.cy + 14, 3, 10); bx.fillRect(x + 27, a.cy + 14, 3, 10); bx.fillStyle = '#fbf1dc'; bx.fillRect(x + 8, a.cy + 3, 12, 4); bx.fillStyle = ['#d9483b', '#5b8fd6', '#6bb36b'][i]; bx.fillRect(x + 22, a.cy + 2, 5, 5); }
   if (S.char) drawChar(bx, S.char, a.cx - 16, a.cy + 6, 2, T, { hat: S.hat, fit: S.outfit });
