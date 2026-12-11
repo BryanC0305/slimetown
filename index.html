@@ -179,6 +179,7 @@ function migrate() {
 migrate();
 let saveT = 0;
 function save() {
+  if (typeof NET !== 'undefined' && NET.blocked) return;
   S.updated = Date.now();
   try { if (S.char) checkAch(); } catch (e) {}
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {}
@@ -1653,11 +1654,11 @@ async function initOnline() {
   let remoteBk = [];
   NET.remoteBackups = () => remoteBk;
   NET.backupRemote = rs => { if (!me || !rs || !rs.char) return; set(R('users/' + me + '/backups/' + Date.now()), { at: Date.now(), why: 'Account save that was replaced', label: saveLabel(rs), data: JSON.stringify(rs) }).catch(() => {}); };
-  NET.pushSave = () => { if (!me) return Promise.resolve(); const pr = set(R('users/' + me + '/save'), { data: JSON.stringify(S), updated: S.updated }); pr.catch(() => {}); return pr; };
+  NET.pushSave = () => { if (!me || NET.blocked) return Promise.resolve(); const pr = set(R('users/' + me + '/save'), { data: JSON.stringify(S), updated: S.updated }); pr.catch(() => {}); return pr; };
   NET.pubProfile = () => { if (me && S.char) update(R('pub/' + me), { name: S.char.name, char: S.char, hat: S.hat || null, title: S.title || null }); };
   NET.weekMin = () => { if (me) set(R('pub/' + me + '/week'), { k: S.week.k, min: S.week.min }); };
   NET.moved = (force) => {
-    if (!me || !S.char) return;
+    if (!me || !S.char || NET.blocked) return;
     const now = performance.now(); if (!force && now - lastPos < 350) return; lastPos = now;
     try { NET.farmSync(); } catch (e) {}
     update(R('town/' + me), { x: Math.round(P.x), y: Math.round(P.y), walk: P.walking, flip: P.flip, name: S.char.name, char: S.char, hat: S.hat || null, focus: F.running, group: myGroup || null, pet: activePet() ? { type: activePet().type, evo: activePet().evo } : null, fit: S.outfit || null, scene: mode === 'scene' ? scene : null, server: S.farmServer || 1, status: F.running && S.status ? S.status : null, title: S.title || null, t: serverTimestamp() });
@@ -1913,11 +1914,25 @@ async function initOnline() {
     if (!farmSid || !privInfo || privInfo.owner !== me || uid === me) return;
     try { await set(R('kicked/' + farmSid + '/' + uid), true); await remove(R('farm/' + farmSid + '/' + uid)); toast('Removed them from your server'); } catch (e) { toast('Could not remove them', 1); }
   };
+  function sessionKicked() {
+    NET.blocked = true;
+    if (F.running) { F.running = false; F.group = null; }
+    try { if (MEDIA.screen) stopScreenShare(); else if (MEDIA.cur) closeMedia(true); } catch (e) {}
+    try { NET.farmStop(); } catch (e) {}
+    if (me) remove(R('town/' + me)).catch(() => {});
+    if (mode === 'adv' && A) { A = null; mode = 'map'; advMode = false; resize(); hud(); bottomBar(); }
+    overlay('<div id="kicked" style="text-align:center"><h2 style="margin:0 0 6px">Opened on another device</h2><p>Your account is now being used on a different device, so this one is paused. Your progress is safe there.</p><button class="btn g" id="kUse" style="width:100%">Use Slime Town here instead</button></div>');
+    $('#kUse').onclick = () => location.reload();
+  }
   AU.onAuthStateChanged(auth, async u => {
     unsubAll(); others = {};
     if (!u) { me = null; NET.on = false; NET.code = null; bottomBar(); renderPanel(); return; }
     me = u.uid;
+    NET.blocked = false;
     try {
+      NET.session = uid8() + uid8();
+      await set(R('users/' + me + '/session'), { id: NET.session, at: serverTimestamp() });
+      subs.push(onValue(R('users/' + me + '/session'), s => { const v = s.val(); if (v && v.id && v.id !== NET.session && !NET.blocked) sessionKicked(); }));
       const snap = await get(R('users/' + me + '/save'));
       const rv = snap.val();
       if (rv && rv.data) {
@@ -3416,6 +3431,7 @@ setInterval(() => { save(); NET.pushSave && NET.pushSave(); }, 300000);
 setTimeout(() => { try { const l = JSON.parse(localStorage.getItem('st-backups')) || []; const last = l.find(b => b.why === 'Daily backup'); if (S.char && (!last || Date.now() - last.at > 864e5)) backupSave(S, 'Daily backup'); } catch (e) {} }, 5000);
 setInterval(() => { try { seasonPill(); } catch (e) {} }, 30000);
 $('#saveBtn').onclick = async () => {
+  if (NET.blocked) { toast('This device is paused because your account is open somewhere else', 1); return; }
   save(); clearTimeout(saveT);
   if (!NET.on) { toast('Saved on this device. Sign in to save to your account.'); return; }
   try { await NET.pushSave(); toast('Saved to your account'); } catch (e) { toast('Saved on this device, but could not reach your account', 1); }
