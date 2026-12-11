@@ -167,7 +167,7 @@ if (!S || !S.v) S = freshSave();
 function migrate() {
   const d = { xp: 0, lvl: 1, tools: { pot: 1 }, meals: {}, eggs: [], pets: [], pet: null, boost: { mult: 1, min: 0 }, outfit: { glasses: null, cape: null }, chests: {}, forage: {}, deepest: 0, treats: 0 };
   for (const k in d) if (S[k] === undefined) S[k] = d[k];
-  const d2 = { built: {}, house: { items: [], inv: { bed: 1, plant: 1, rug: 1 } }, museum: {}, found: {}, log: {}, skills: {}, train: { str: 0, tough: 0, agi: 0 }, ach: {}, title: null, raid: null, raidWins: 0, grades: null, colClaim: {}, farmServer: 1, status: '' };
+  const d2 = { decks: [], studyDay: null, built: {}, house: { items: [], inv: { bed: 1, plant: 1, rug: 1 } }, museum: {}, found: {}, log: {}, skills: {}, train: { str: 0, tough: 0, agi: 0 }, ach: {}, title: null, raid: null, raidWins: 0, grades: null, colClaim: {}, farmServer: 1, status: '' };
   for (const k in d2) if (S[k] === undefined) S[k] = d2[k];
   if (!S.gh) S.gh = Array.from({ length: 4 }, () => ({ crop: null, g: 0 }));
   S.cnt = Object.assign({ quests: 0, bosses: 0, meals: 0, fish: 0, kills: 0, steps: 0, harvest: 0, trades: 0 }, S.cnt || {});
@@ -316,8 +316,8 @@ function resize() {
 addEventListener('resize', () => { resize(); try { placeMedia(); } catch (e) {} }); resize();
 
 /* ---------- world layout ---------- */
-const NODES = { F: [106, 170], C: [220, 170], B: [334, 170], Q: [220, 262], J: [220, 303], S: [85, 303], H: [355, 303], D: [220, 412], Y: [220, 152], K: [85, 322], R: [220, 361], L1: [55, 361], L2: [135, 361], R1: [305, 361], R2: [385, 361] };
-const EDGES = [['F', 'C'], ['C', 'B'], ['C', 'Q'], ['Q', 'J'], ['J', 'S'], ['J', 'H'], ['J', 'R'], ['R', 'D'], ['R', 'L2'], ['L2', 'L1'], ['R', 'R1'], ['R1', 'R2'], ['C', 'Y'], ['S', 'K']];
+const NODES = { F: [106, 170], C: [220, 170], B: [334, 170], Q: [220, 262], J: [220, 303], S: [85, 303], H: [355, 303], D: [220, 412], Y: [220, 152], K: [85, 322], R: [220, 361], L1: [55, 361], L2: [135, 361], R1: [305, 361], R2: [385, 361], ST: [491, 303] };
+const EDGES = [['F', 'C'], ['C', 'B'], ['C', 'Q'], ['Q', 'J'], ['J', 'S'], ['J', 'H'], ['J', 'R'], ['R', 'D'], ['R', 'L2'], ['L2', 'L1'], ['R', 'R1'], ['R1', 'R2'], ['C', 'Y'], ['S', 'K'], ['H', 'ST']];
 const AREAS = {
   farm: { r: [16, 16, 180, 136], node: 'F', label: 'Farm', lp: [106, 10] },
   arena: { r: [244, 16, 180, 136], node: 'B', label: 'Boss arena', lp: [334, 10] },
@@ -330,7 +330,8 @@ const AREAS = {
   library: { r: [20, 372, 70, 52], node: 'L1', label: 'Library', lp: [55, 430] },
   museum: { r: [100, 372, 70, 52], node: 'L2', label: 'Museum', lp: [135, 430] },
   dojo: { r: [270, 372, 70, 52], node: 'R1', label: 'Dojo', lp: [305, 430] },
-  greenhouse: { r: [350, 372, 70, 52], node: 'R2', label: 'Greenhouse', lp: [385, 430] }
+  greenhouse: { r: [350, 372, 70, 52], node: 'R2', label: 'Greenhouse', lp: [385, 430] },
+  study: { r: [446, 196, 92, 88], node: 'ST', label: 'Study center', lp: [491, 190] }
 };
 function plotRect(i) { const col = i % 6, row = Math.floor(i / 6); return [28 + col * 26, 34 + row * 44, 20, 30]; }
 
@@ -387,6 +388,10 @@ function prerender() {
   r(350, 224, 10, 10, '#e57373'); r(349, 225, 12, 6, '#e57373'); r(351, 234, 8, 2, '#e57373');
   r(196, 396, 6, 44, '#6b4a2b'); r(238, 396, 6, 44, '#6b4a2b'); r(192, 392, 56, 6, '#7a5232'); r(192, 392, 56, 2, '#5e3a22');
   /* below river: pond, flowers */
+  r(362, 296, 140, 14, '#d8c08f'); r(484, 282, 14, 16, '#d8c08f'); for (let x = 366; x < 500; x += 7) r(x, 298 + (x % 3) * 3, 2, 1, '#c4a46f');
+  r(452, 222, 80, 62, '#e8d2a6'); r(446, 206, 92, 18, '#3f7a2a'); r(446, 206, 92, 3, '#2f5a1e'); r(452, 200, 80, 7, '#4f8a3a'); r(462, 194, 60, 7, '#4f8a3a');
+  r(482, 262, 18, 22, '#6b4a2b'); r(497, 272, 1, 2, '#f2c14e'); r(458, 236, 16, 14, '#8cc8ea'); r(510, 236, 16, 14, '#8cc8ea'); r(458, 242, 16, 1, '#e8d2a6'); r(510, 242, 16, 1, '#e8d2a6');
+  r(476, 228, 32, 18, '#fbf1dc'); r(478, 230, 13, 14, '#5b8fd6'); r(493, 230, 13, 14, '#d9483b'); r(491, 230, 2, 14, '#8a6440');
   r(20, 356, 400, 10, '#d8c08f'); for (let x = 24; x < 418; x += 9) r(x, 358 + (x % 3) * 2, 2, 1, '#c4a46f');
   r(76, 306, 18, 40, '#a0703f'); for (let i = 0; i < 8; i++) r(76, 309 + i * 5, 18, 1, '#7a5232'); r(76, 344, 3, 5, '#6b4a2b'); r(91, 344, 3, 5, '#6b4a2b');
   r(216, 142, 9, 20, '#d8c08f');
@@ -404,7 +409,7 @@ function prerender() {
   const trees = [];
   for (let i = 0; i < 700; i++) {
     const x = Math.floor(R() * FULL) - M, y = Math.floor(R() * FULL) - M;
-    const inside = x > -4 && x < WORLD + 4 && y > -10 && y < WORLD + 4;
+    const inside = (x > -4 && x < WORLD + 4 && y > -10 && y < WORLD + 4) || (x > 436 && x < 550 && y > 180 && y < 324);
     if (inside) continue;
     trees.push([x, y, R() < .4]);
   }
@@ -413,7 +418,7 @@ function prerender() {
 }
 function inAny(x, y, pad) {
   for (const k in AREAS) { const a = AREAS[k].r; if (x > a[0] - pad && x < a[0] + a[2] + pad && y > a[1] - pad && y < a[1] + a[3] + pad) return true; }
-  if (y > 155 && y < 185) return true; if (x > 205 && x < 235) return true; if (y > 290 && y < 316 && x > 70 && x < 370) return true; if (y > 326 && y < 356) return true;
+  if (y > 155 && y < 185) return true; if (x > 205 && x < 235) return true; if (y > 290 && y < 316 && x > 70 && x < 510) return true; if (y > 326 && y < 356) return true;
   if (y > 350 && y < 372 && x > 14 && x < 426) return true;
   return false;
 }
@@ -1554,6 +1559,7 @@ function sceneTap(sx, sy) {
   for (const h of sceneHits) { const r = h.r; if (lx >= r[0] && lx < r[0] + r[2] && ly >= r[1] && ly < r[1] + r[3]) { h.fn(sx, sy); return; } }
 }
 function sceneLabels() {
+  if (scene === 'study') return studyLabels();
   if (scene === 'farm') return farmLabelsDraw();
   if (scene !== 'arena') return;
   const b = allBosses().find(x => x.id === selBoss); if (!b) return;
@@ -1674,6 +1680,19 @@ async function initOnline() {
     const wk = weekKey(), rows = [{ name: S.char ? S.char.name : 'You', char: S.char, hat: S.hat, min: weekMin(), me: true }];
     for (const k in fr) if (fr[k].mutual && fr[k].pub) { const p = fr[k].pub; rows.push({ name: p.name, char: p.char, hat: p.hat, min: p.week && p.week.k === wk ? p.week.min : 0 }); }
     return rows.sort((a, b) => b.min - a.min);
+  };
+  NET.shareDeck = async d => {
+    for (let i = 0; i < 10; i++) {
+      const c = Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 31)]).join('');
+      const res = await runTransaction(R('decks/' + c), v => v ? undefined : { by: me, byName: S.char ? S.char.name : '', name: d.name, cards: d.cards.map(x => ({ t: x.t, d: x.d })), made: Date.now() });
+      if (res.committed) return c;
+    }
+    throw new Error('no code');
+  };
+  NET.getDeck = async code => {
+    if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error('Codes are 6 letters or numbers');
+    const s = await get(R('decks/' + code)); if (!s.exists()) throw new Error('No set with that code');
+    const v = s.val(); if (!v.cards || !v.cards.length) throw new Error('That set is empty'); return v;
   };
   NET.addFriendUid = async fid => {
     if (!fid || fid === me) throw new Error('That is you');
@@ -3383,6 +3402,242 @@ function mediaWire() {
 }
 setInterval(() => { if (MEDIA.mine && MEDIA.mine.kind === 'yt') pubMedia(); }, 3000);
 
+/* ---------- study center ---------- */
+const LIBS = {
+  mammoth: 'https://cdn.jsdelivr.net/npm/mammoth@1.13.1/mammoth.browser.min.js',
+  pdf: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
+  pdfWorker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'
+};
+const libP = {};
+function loadLib(url, global) {
+  return libP[url] || (libP[url] = new Promise((res, rej) => {
+    if (window[global]) return res(window[global]);
+    const s = document.createElement('script'); s.src = url;
+    s.onload = () => res(window[global]); s.onerror = () => { delete libP[url]; rej(new Error('load')); };
+    document.head.appendChild(s);
+  }));
+}
+async function fileText(f, onProg) {
+  const name = (f.name || '').toLowerCase();
+  if (f.type.startsWith('image/')) return readScreens([f], onProg);
+  if (name.endsWith('.docx')) { const m = await loadLib(LIBS.mammoth, 'mammoth'); const r = await m.extractRawText({ arrayBuffer: await f.arrayBuffer() }); return r.value; }
+  if (name.endsWith('.pdf') || f.type === 'application/pdf') {
+    const lib = await loadLib(LIBS.pdf, 'pdfjsLib'); lib.GlobalWorkerOptions.workerSrc = LIBS.pdfWorker;
+    const doc = await lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise; let out = '';
+    for (let i = 1; i <= doc.numPages; i++) { const pg = await doc.getPage(i); const tc = await pg.getTextContent(); let lastY = null; for (const it of tc.items) { const y = it.transform ? it.transform[5] : null; if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) out += '\n'; out += it.str; if (it.hasEOL) out += '\n'; lastY = y; } out += '\n'; onProg && onProg(i / doc.numPages); }
+    return out;
+  }
+  return await f.text();
+}
+const SEPS = ['\t', ' - ', ' – ', ' — ', ' = ', ' : ', ': ', ' | ', '|'];
+function parseCards(text) {
+  const lines = text.split(/\r?\n/).map(l => l.trim().replace(/^[-*•\d]+[.)]?\s+/, '')).filter(l => l.length > 1);
+  if (!lines.length) return [];
+  const cards = [], used = new Set();
+  const isCsv = lines.filter(l => /^"?[^,]+"?,\s*"?.+/.test(l)).length > lines.length * .7 && !lines.some(l => l.includes('\t'));
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]; let t = null, d = null;
+    if (isCsv) { const m = l.match(/^"?([^",]+)"?\s*,\s*"?(.+?)"?$/); if (m) { t = m[1]; d = m[2]; } }
+    else for (const s of SEPS) { const k = l.indexOf(s); if (k > 0 && k < l.length - s.length) { t = l.slice(0, k); d = l.slice(k + s.length); break; } }
+    if (t && d && t.trim().length && d.trim().length && t.length <= 120) { cards.push({ t: t.trim(), d: d.trim() }); used.add(i); }
+  }
+  if (cards.length < Math.max(2, lines.length * .3)) {
+    cards.length = 0;
+    for (let i = 0; i + 1 < lines.length; i += 2) cards.push({ t: lines[i], d: lines[i + 1] });
+  }
+  return cards.slice(0, 300).map(c => ({ t: c.t.slice(0, 200), d: c.d.slice(0, 400), k: 0 }));
+}
+let studyView = { v: 'list' }, studyRun = null;
+function studyReward(xp, coins, why) {
+  const k = dayKey(); if (!S.studyDay || S.studyDay.k !== k) S.studyDay = { k, xp: 0, coins: 0 };
+  const gx = Math.max(0, Math.min(xp, 100 - S.studyDay.xp)), gc = Math.max(0, Math.min(coins, 20 - S.studyDay.coins));
+  S.studyDay.xp += gx; S.studyDay.coins += gc; if (gx) addXp(gx); if (gc) addCoins(gc); cnt('study');
+  return gx || gc ? why + ' +' + gx + ' XP' + (gc ? ', +' + gc + ' coins' : '') : why + ' (daily study rewards maxed out)';
+}
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function deck() { return S.decks.find(d => d.id === studyView.id); }
+function lev(a, b) { a = a.toLowerCase(); b = b.toLowerCase(); const m = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) m[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) m[i][j] = Math.min(m[i - 1][j] + 1, m[i][j - 1] + 1, m[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return m[a.length][b.length]; }
+const normAns = s => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
+function studyPanel() {
+  const v = studyView.v;
+  if (v === 'import') return studyImportHtml();
+  if (v === 'review') return studyReviewHtml();
+  if (v === 'deck') return studyDeckHtml();
+  if (v === 'cards') return studyCardsHtml();
+  if (v === 'quiz') return studyQuizHtml();
+  if (v === 'match') return studyMatchHtml();
+  if (v === 'write') return studyWriteHtml();
+  let h = '<h2>Study center</h2><div class="muted tiny">Turn your notes into flashcards, quizzes, a match game and typing practice. Studying here gives a little XP and coins each day.</div>' +
+    '<div class="row" style="margin-top:8px"><button class="btn g grow" id="stNew">Make a set from notes</button></div>' +
+    '<div class="row" style="margin-top:6px"><input type="text" id="stCode" maxlength="6" placeholder="Share code" style="text-transform:uppercase"><button class="btn b sm" id="stGet">Get set</button></div>';
+  h += '<h3>Your sets</h3>' + (S.decks.length ? S.decks.map(d => { const known = d.cards.filter(c => c.k).length; return '<div class="card row" data-deck="' + d.id + '" style="cursor:pointer"><div class="grow"><div>' + esc(d.name) + '</div><div class="muted tiny">' + d.cards.length + ' cards, ' + known + ' known</div></div><div class="bar" style="width:70px;height:10px"><i style="width:' + Math.round(known / Math.max(1, d.cards.length) * 100) + '%;background:#6bb36b"></i></div></div>'; }).join('') : '<p class="muted">No sets yet. Make one from your notes or get one with a share code.</p>');
+  return h;
+}
+function studyImportHtml() {
+  return '<div class="row"><button class="btn sm" data-sv="list">&lt; Back</button><h2 class="grow" style="margin:0 0 0 8px">New set</h2></div>' +
+    '<input type="text" id="siName" maxlength="40" placeholder="Set name, like AP HuG Unit 3" style="margin-top:8px">' +
+    '<textarea id="siText" rows="7" placeholder="Paste notes here. Put each term and its meaning on one line, like:&#10;Rural: in the countryside&#10;Urban - in a city&#10;Or put the term on one line and the meaning on the next." style="margin-top:6px"></textarea>' +
+    '<div class="row" style="margin-top:6px"><label class="btn sm">Add files<input type="file" id="siFile" accept=".txt,.csv,.docx,.pdf,image/*" multiple hidden></label><span class="muted tiny grow" id="siStat">Text, Word, PDF or photos of notes</span></div>' +
+    '<button class="btn g" id="siGo" style="width:100%;margin-top:10px">Make flashcards</button>';
+}
+function studyReviewHtml() {
+  const c = studyView.cards;
+  return '<div class="row"><button class="btn sm" data-sv="import">&lt; Back</button><h2 class="grow" style="margin:0 0 0 8px">Check ' + c.length + ' cards</h2></div><div class="muted tiny" style="margin:6px 0">Fix anything that came out wrong, then save.</div>' +
+    c.map((x, i) => '<div class="card" style="padding:6px"><div class="row"><input type="text" data-ct="' + i + '" value="' + esc(x.t) + '" placeholder="Term"><button class="x" data-cx="' + i + '">x</button></div><textarea data-cd="' + i + '" rows="2" placeholder="Meaning" style="margin-top:4px">' + esc(x.d) + '</textarea></div>').join('') +
+    '<button class="btn sm" id="srAdd">Add a card</button><button class="btn g" id="srSave" style="width:100%;margin-top:8px">Save set</button>';
+}
+function studyDeckHtml() {
+  const d = deck(); if (!d) { studyView = { v: 'list' }; return studyPanel(); }
+  const known = d.cards.filter(c => c.k).length, enough = d.cards.length >= 4;
+  return '<div class="row"><button class="btn sm" data-sv="list">&lt; Sets</button><h2 class="grow" style="margin:0 0 0 8px">' + esc(d.name) + '</h2></div>' +
+    '<div class="muted tiny" style="margin:6px 0">' + d.cards.length + ' cards, ' + known + ' known' + (d.best ? '. Best match time ' + d.best.toFixed(1) + 's' : '') + '</div>' +
+    '<div class="row wrap" style="gap:6px"><button class="btn g grow" data-mode="cards">Flashcards</button><button class="btn b grow" data-mode="quiz"' + (enough ? '' : ' disabled') + '>Practice quiz</button></div>' +
+    '<div class="row wrap" style="gap:6px;margin-top:6px"><button class="btn y grow" data-mode="match"' + (enough ? '' : ' disabled') + '>Match game</button><button class="btn grow" data-mode="write">Type the answer</button></div>' +
+    (enough ? '' : '<div class="muted tiny" style="margin-top:4px">Quiz and match need at least 4 cards.</div>') +
+    '<h3>Share</h3>' + (d.code ? '<div class="card">Share code <span style="font-size:22px;letter-spacing:3px">' + esc(d.code) + '</span><div class="muted tiny">Anyone signed in can copy this set with the code.</div></div>' : NET.on ? '<button class="btn sm" id="sdShare">Get a share code</button>' : '<div class="muted tiny">Sign in to share sets.</div>') +
+    '<h3>Cards</h3>' + d.cards.map(c => '<div class="item"><div class="grow"><div>' + esc(c.t) + '</div><div class="muted tiny">' + esc(c.d) + '</div></div>' + (c.k ? '<span class="tag S">Known</span>' : '') + '</div>').join('') +
+    '<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn sm" id="sdEdit">Edit</button><button class="btn r sm" id="sdDel">Delete set</button></div>';
+}
+function startMode(m) {
+  const d = deck(); if (!d) return;
+  if (m === 'cards') studyRun = { order: shuffle(d.cards.map((_, i) => i)).sort((a, b) => d.cards[a].k - d.cards[b].k), i: 0, flip: false, learned: 0 };
+  if (m === 'quiz') {
+    const qs = shuffle(d.cards.map((_, i) => i)).slice(0, Math.min(10, d.cards.length)).map(i => {
+      const askTerm = Math.random() < .5, others = shuffle(d.cards.filter((_, j) => j !== i)).slice(0, 3);
+      const right = askTerm ? d.cards[i].t : d.cards[i].d;
+      return { prompt: askTerm ? d.cards[i].d : d.cards[i].t, askTerm, right, opts: shuffle([right].concat(others.map(o => askTerm ? o.t : o.d))), card: i };
+    });
+    studyRun = { qs, i: 0, score: 0, picked: null };
+  }
+  if (m === 'match') {
+    const pick = shuffle(d.cards).slice(0, 6);
+    const tiles = shuffle(pick.flatMap((c, i) => [{ p: i, s: c.t }, { p: i, s: c.d }]));
+    studyRun = { tiles, sel: null, done: 0, n: pick.length, start: performance.now(), miss: null, end: null };
+  }
+  if (m === 'write') studyRun = { order: shuffle(d.cards.map((_, i) => i)), i: 0, score: 0, res: null, ans: '' };
+  studyView.v = m; renderPanel();
+}
+function studyCardsHtml() {
+  const d = deck(), r = studyRun; if (!d || !r) return '';
+  if (r.i >= r.order.length) return '<h2>Nice work</h2><p>You went through every card and marked ' + r.learned + ' as known.</p><p class="muted tiny">' + esc(r.msg || '') + '</p><button class="btn g" data-mode="cards">Go again</button> <button class="btn" data-sv="deck">Back to set</button>';
+  const c = d.cards[r.order[r.i]];
+  return '<div class="row"><button class="btn sm" data-sv="deck">&lt; Set</button><div class="grow muted tiny" style="text-align:right">' + (r.i + 1) + ' of ' + r.order.length + '</div></div>' +
+    '<div class="card" id="scCard" style="min-height:170px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:' + (r.flip ? 18 : 24) + 'px;cursor:pointer;margin-top:8px;background:' + (r.flip ? '#eaf6e4' : '#fff8ea') + '">' + esc(r.flip ? c.d : c.t) + '</div>' +
+    '<div class="muted tiny" style="text-align:center">Tap the card to flip it</div>' +
+    '<div class="row" style="margin-top:8px"><button class="btn r grow" id="scNo">Still learning</button><button class="btn g grow" id="scYes">Know it</button></div>';
+}
+function studyQuizHtml() {
+  const r = studyRun; if (!r) return '';
+  if (r.i >= r.qs.length) return '<h2>Quiz done</h2><p style="font-size:22px">' + r.score + ' of ' + r.qs.length + ' right</p><p class="muted tiny">' + esc(r.msg || '') + '</p><button class="btn g" data-mode="quiz">New quiz</button> <button class="btn" data-sv="deck">Back to set</button>';
+  const q = r.qs[r.i];
+  return '<div class="row"><button class="btn sm" data-sv="deck">&lt; Set</button><div class="grow muted tiny" style="text-align:right">Question ' + (r.i + 1) + ' of ' + r.qs.length + ', ' + r.score + ' right</div></div>' +
+    '<div class="card" style="font-size:18px;margin-top:8px">' + (q.askTerm ? 'Which term matches: ' : 'What does this mean: ') + '<b style="font-weight:600">' + esc(q.prompt) + '</b></div>' +
+    q.opts.map((o, k) => { let bg = ''; if (r.picked !== null) { if (o === q.right) bg = 'background:#8fd18f'; else if (k === r.picked) bg = 'background:#f08a7a'; } return '<button class="btn" data-qo="' + k + '" style="width:100%;margin-top:6px;text-align:left;' + bg + '"' + (r.picked !== null ? ' disabled' : '') + '>' + esc(o) + '</button>'; }).join('') +
+    (r.picked !== null ? '<button class="btn g" id="qzNext" style="width:100%;margin-top:10px">' + (r.i + 1 >= r.qs.length ? 'See score' : 'Next') + '</button>' : '');
+}
+function studyMatchHtml() {
+  const r = studyRun; if (!r) return '';
+  if (r.end) return '<h2>All matched</h2><p style="font-size:22px">' + r.end.toFixed(1) + ' seconds</p><p class="muted tiny">' + esc(r.msg || '') + '</p><button class="btn g" data-mode="match">Play again</button> <button class="btn" data-sv="deck">Back to set</button>';
+  return '<div class="row"><button class="btn sm" data-sv="deck">&lt; Set</button><div class="grow muted" style="text-align:right" id="mtTime">0.0s</div></div><div class="muted tiny" style="margin:4px 0">Tap a term, then its meaning.</div>' +
+    '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">' + r.tiles.map((t, k) => t.gone ? '<div></div>' : '<button class="btn" data-mt="' + k + '" style="min-height:64px;font-size:13px;padding:4px;' + (r.sel === k ? 'background:#f5d36b;' : '') + (r.miss && r.miss.includes(k) ? 'background:#f08a7a;' : '') + '">' + esc(t.s.length > 60 ? t.s.slice(0, 58) + '...' : t.s) + '</button>').join('') + '</div>';
+}
+function studyWriteHtml() {
+  const d = deck(), r = studyRun; if (!d || !r) return '';
+  if (r.i >= r.order.length) return '<h2>Done</h2><p style="font-size:22px">' + r.score + ' of ' + r.order.length + ' right</p><p class="muted tiny">' + esc(r.msg || '') + '</p><button class="btn g" data-mode="write">Go again</button> <button class="btn" data-sv="deck">Back to set</button>';
+  const c = d.cards[r.order[r.i]];
+  return '<div class="row"><button class="btn sm" data-sv="deck">&lt; Set</button><div class="grow muted tiny" style="text-align:right">' + (r.i + 1) + ' of ' + r.order.length + ', ' + r.score + ' right</div></div>' +
+    '<div class="card" style="font-size:18px;margin-top:8px">' + esc(c.d) + '</div>' +
+    (r.res === null ? '<input type="text" id="wrIn" placeholder="Type the term" value="' + esc(r.ans) + '"><button class="btn g" id="wrGo" style="width:100%;margin-top:8px">Check</button><button class="btn sm" id="wrSkip" style="margin-top:6px">I do not know</button>'
+      : '<div class="card" style="background:' + (r.res ? '#eaf6e4' : '#f8d0d0') + '">' + (r.res ? 'Correct!' : 'The answer is: <b style="font-weight:600">' + esc(c.t) + '</b>') + (r.ans && !r.res ? '<div class="muted tiny">You wrote: ' + esc(r.ans) + '</div>' : '') + '</div>' + (!r.res && r.ans ? '<button class="btn sm" id="wrOk">I was right</button> ' : '') + '<button class="btn g" id="wrNext" style="width:100%;margin-top:8px">Next</button>');
+}
+function studyWire() {
+  document.querySelectorAll('[data-sv]').forEach(b => b.onclick = () => { studyView.v = b.dataset.sv; studyRun = null; renderPanel(); $('#panel').scrollTop = 0; });
+  document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => startMode(b.dataset.mode));
+  document.querySelectorAll('[data-deck]').forEach(b => b.onclick = () => { studyView = { v: 'deck', id: b.dataset.deck }; renderPanel(); $('#panel').scrollTop = 0; });
+  const nw = $('#stNew'); if (nw) nw.onclick = () => { studyView = { v: 'import' }; renderPanel(); };
+  const gt = $('#stGet'); if (gt) gt.onclick = async () => { const c = $('#stCode').value.trim().toUpperCase(); if (!NET.on) { toast('Sign in to get shared sets', 1); return; } try { const d = await NET.getDeck(c); S.decks.unshift({ id: uid8(), name: d.name, cards: d.cards.map(x => ({ t: x.t, d: x.d, k: 0 })), made: dayKey() }); save(); toast('Got the set ' + esc(d.name)); renderPanel(); } catch (e) { toast(esc(e.message || 'Could not get that set'), 1); } };
+  const sf = $('#siFile'); if (sf) sf.onchange = async e => {
+    const files = [...e.target.files]; const st = $('#siStat'), go = $('#siGo'); go.disabled = true;
+    for (const f of files) {
+      st.textContent = 'Reading ' + f.name + '...';
+      try { const t = await fileText(f, p => { st.textContent = 'Reading ' + f.name + ' ' + Math.round(p * 100) + '%'; }); $('#siText').value = ($('#siText').value + '\n' + t).trim(); if (!$('#siName').value) $('#siName').value = f.name.replace(/\.[^.]+$/, '').slice(0, 40); }
+      catch (err) { st.textContent = 'Could not read ' + f.name + '. Try pasting the text instead.'; go.disabled = false; return; }
+    }
+    st.textContent = 'Done reading ' + files.length + (files.length > 1 ? ' files' : ' file'); go.disabled = false;
+  };
+  const sg = $('#siGo'); if (sg) sg.onclick = () => { const cards = parseCards($('#siText').value); if (!cards.length) { $('#siStat').textContent = 'No cards found. Put a term and its meaning on each line.'; return; } studyView = { v: 'review', cards, name: $('#siName').value.trim() || 'My set', editId: studyView.editId }; renderPanel(); $('#panel').scrollTop = 0; };
+  if (studyView.v === 'review') {
+    const sync = () => { document.querySelectorAll('[data-ct]').forEach(x => studyView.cards[+x.dataset.ct].t = x.value); document.querySelectorAll('[data-cd]').forEach(x => studyView.cards[+x.dataset.cd].d = x.value); };
+    document.querySelectorAll('[data-cx]').forEach(b => b.onclick = () => { sync(); studyView.cards.splice(+b.dataset.cx, 1); renderPanel(); });
+    $('#srAdd').onclick = () => { sync(); studyView.cards.push({ t: '', d: '', k: 0 }); renderPanel(); };
+    $('#srSave').onclick = () => {
+      sync(); const cards = studyView.cards.map(c => ({ t: c.t.trim(), d: c.d.trim(), k: c.k || 0 })).filter(c => c.t && c.d);
+      if (!cards.length) { toast('Add at least one card', 1); return; }
+      const old = studyView.editId && S.decks.find(d => d.id === studyView.editId);
+      if (old) { old.cards = cards; old.name = studyView.name; studyView = { v: 'deck', id: old.id }; }
+      else { const d = { id: uid8(), name: studyView.name, cards, made: dayKey() }; S.decks.unshift(d); studyView = { v: 'deck', id: d.id }; }
+      save(); toast('Saved ' + cards.length + ' cards'); renderPanel(); $('#panel').scrollTop = 0;
+    };
+  }
+  const d = deck();
+  const sh = $('#sdShare'); if (sh) sh.onclick = async () => { try { d.code = await NET.shareDeck(d); save(); renderPanel(); } catch (e) { toast('Could not share the set', 1); } };
+  const ed = $('#sdEdit'); if (ed) ed.onclick = () => { studyView = { v: 'review', cards: d.cards.map(c => Object.assign({}, c)), name: d.name, editId: d.id }; renderPanel(); };
+  const dl = $('#sdDel'); if (dl) dl.onclick = () => confirmBox('Delete the set ' + esc(d.name) + '?', () => { S.decks = S.decks.filter(x => x !== d); studyView = { v: 'list' }; save(); renderPanel(); });
+  const r = studyRun;
+  if (studyView.v === 'cards' && r) {
+    const card = $('#scCard'); if (card) card.onclick = () => { r.flip = !r.flip; renderPanel(); };
+    const mark = k => { const c = d.cards[r.order[r.i]]; if (k && !c.k) r.learned++; c.k = k ? 1 : 0; r.i++; r.flip = false; if (r.i >= r.order.length) r.msg = studyReward(r.order.length >= 5 ? 10 : 4, r.order.length >= 10 ? 2 : 1, 'Flashcards done.'); save(); renderPanel(); };
+    const y = $('#scYes'); if (y) y.onclick = () => mark(1); const n = $('#scNo'); if (n) n.onclick = () => mark(0);
+  }
+  if (studyView.v === 'quiz' && r) {
+    document.querySelectorAll('[data-qo]').forEach(b => b.onclick = () => { if (r.picked !== null) return; r.picked = +b.dataset.qo; const q = r.qs[r.i]; if (q.opts[r.picked] === q.right) { r.score++; d.cards[q.card].k = 1; } renderPanel(); });
+    const nx = $('#qzNext'); if (nx) nx.onclick = () => { r.i++; r.picked = null; if (r.i >= r.qs.length) r.msg = studyReward(r.score * 3, Math.floor(r.score / 2), 'Quiz done.'); save(); renderPanel(); };
+  }
+  if (studyView.v === 'match' && r && !r.end) {
+    document.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => {
+      const k = +b.dataset.mt; r.miss = null;
+      if (r.sel === null || r.sel === k) { r.sel = r.sel === k ? null : k; renderPanel(); return; }
+      const a = r.tiles[r.sel], c = r.tiles[k];
+      if (a.p === c.p) { a.gone = c.gone = true; r.done++; r.sel = null; if (r.done >= r.n) { r.end = (performance.now() - r.start) / 1000; if (!d.best || r.end < d.best) d.best = r.end; r.msg = studyReward(12, 3, 'Match game done.'); save(); } }
+      else { r.miss = [r.sel, k]; r.sel = null; r.start -= 1000; }
+      renderPanel();
+    });
+  }
+  if (studyView.v === 'write' && r) {
+    const inp = $('#wrIn');
+    const check = skip => { const c = d.cards[r.order[r.i]]; r.ans = skip ? '' : (inp ? inp.value.trim() : ''); const a = normAns(r.ans), t = normAns(c.t); r.res = !!a && (a === t || (t.length > 5 && lev(a, t) <= Math.floor(t.length / 6))); if (r.res) { r.score++; c.k = 1; } renderPanel(); };
+    if (inp) { inp.focus(); inp.onkeydown = e => { if (e.key === 'Enter') check(false); }; }
+    const g = $('#wrGo'); if (g) g.onclick = () => check(false);
+    const sk = $('#wrSkip'); if (sk) sk.onclick = () => check(true);
+    const ok = $('#wrOk'); if (ok) ok.onclick = () => { r.res = true; r.score++; d.cards[r.order[r.i]].k = 1; renderPanel(); };
+    const nx = $('#wrNext'); if (nx) nx.onclick = () => { r.i++; r.res = null; r.ans = ''; if (r.i >= r.order.length) r.msg = studyReward(r.score * 3, Math.floor(r.score / 2), 'Typing practice done.'); save(); renderPanel(); };
+  }
+}
+setInterval(() => { if (studyView.v === 'match' && studyRun && !studyRun.end) { const el = $('#mtTime'); if (el) el.textContent = ((performance.now() - studyRun.start) / 1000).toFixed(1) + 's'; } }, 100);
+function sceneStudy(a) {
+  sky(a, '#e8dcc8', '#a8774b', a.cy + 24);
+  for (let y = a.cy + 26; y < a.bh; y += 8) { bx.fillStyle = '#946540'; bx.fillRect(0, y, a.bw, 1); }
+  const bw = Math.min(150, a.vw - 30), bx0 = Math.round(a.cx - bw / 2), by0 = a.cy - 70;
+  bx.fillStyle = '#6b4a2b'; bx.fillRect(bx0 - 4, by0 - 4, bw + 8, 58); bx.fillStyle = '#2f4a3a'; bx.fillRect(bx0, by0, bw, 50);
+  const d = deck(); const lines = d ? [d.name, d.cards.length + ' cards'] : ['Study center', 'Pick a set'];
+  bx.fillStyle = '#e8eef4'; for (let i = 0; i < 4; i++) bx.fillRect(bx0 + 8, by0 + 10 + i * 9, Math.round((bw - 16) * (.9 - i * .17)), 2);
+  bx.fillStyle = '#fbf1dc'; bx.fillRect(bx0 + bw - 20, by0 + 42, 10, 3);
+  for (let i = 0; i < 3; i++) { const x = Math.round(a.cx - 60 + i * 44); bx.fillStyle = '#a8774b'; bx.fillRect(x, a.cy + 6, 32, 8); bx.fillStyle = '#6b4a2b'; bx.fillRect(x + 2, a.cy + 14, 3, 10); bx.fillRect(x + 27, a.cy + 14, 3, 10); bx.fillStyle = '#fbf1dc'; bx.fillRect(x + 8, a.cy + 3, 12, 4); bx.fillStyle = ['#d9483b', '#5b8fd6', '#6bb36b'][i]; bx.fillRect(x + 22, a.cy + 2, 5, 5); }
+  if (S.char) drawChar(bx, S.char, a.cx - 16, a.cy + 6, 2, T, { hat: S.hat, fit: S.outfit });
+  const mates = (NET.others ? NET.others() : []).slice(0, 2);
+  mates.forEach((o, i) => drawChar(bx, o.ch, a.cx + 28 + i * 44, a.cy + 6, 2, T + i, { hat: o.hat, fit: o.fit }));
+  if (studyView.v === 'cards' && studyRun && Math.floor(T * 2) % 2) { bx.fillStyle = '#fff'; bx.fillRect(a.cx - 8, a.cy - 30, 2, 2); }
+  studyBoardText = lines;
+}
+let studyBoardText = null;
+function studyLabels() {
+  const a = sceneArea(), lines = studyBoardText || ['Study center'];
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#f4f0e0';
+  ctx.font = "600 " + Math.round(clamp(SC * 6, 13, 20)) + "px 'Pixelify Sans', monospace"; ctx.fillText(lines[0].slice(0, 22), a.cx * SC, (a.cy - 52) * SC, Math.min(150, a.vw - 30) * SC - 12);
+  ctx.font = Math.round(clamp(SC * 4.5, 11, 15)) + "px 'Pixelify Sans', monospace"; ctx.fillText(lines[1], a.cx * SC, (a.cy - 38) * SC);
+}
+SCENES.study = sceneStudy; PANELS.study = [studyPanel, studyWire];
+
 /* ---------- guided tour ---------- */
 const TOUR_STEPS = [
   [null, n => 'Hi ' + n + '! I am Goop. Welcome to Slime Town. Let me show you around.'],
@@ -3481,14 +3736,15 @@ function placeSave() {
   const b = $('#saveBtn'); if (!b) return;
   b.style.display = mode === 'adv' || tourI >= 0 ? 'none' : '';
   const pn = $('#panel'), land = W >= 760 && W >= H;
-  b.style.bottom = mode === 'scene' && !land && pn.classList.contains('on') ? (pn.offsetHeight + 16) + 'px' : '';
+  const up = mode === 'scene' && !land && pn.classList.contains('on');
+  b.style.top = up ? 'calc(60px + env(safe-area-inset-top))' : ''; b.style.bottom = up ? 'auto' : '';
 }
 setInterval(placeSave, 300);
 $('#mClose').onclick = () => { if (MEDIA.mine && MEDIA.mine.kind === 'screen') stopScreenShare(); else closeMedia(); renderPanel(); };
 { const rs0 = raidState(); if (rs0 && !rs0.won) setTimeout(() => toast('Exam week raid is on! Study to beat the Exam Titan in the arena.'), 1500); }
 requestAnimationFrame(frame);
 initOnline();
-window.__st = { get S() { return S; }, set S(v) { S = v; migrate(); }, get A() { return A; }, startAdv, genDungeon, genForest, endAdv, addXp, cook, hatch, openBackpack, advEat, profileCard, logout, restoreBox, backupSave, NET, charURL, petURL, hud, FI, fishAction, parseGrades, applyGrades, calcGpa, raidState, skillTree, achBox, collectionBox, parseMedia, MEDIA, roomTap, get farmLabels() { return farmLabels; }, parseAssignments, importBox, startTour, get tourI() { return tourI; }, P, F, goTo, enterScene, leaveScene, focusMinute, filterChat, bossAttacks, renderPanel, get mode() { return mode; }, get scene() { return scene; }, tap, NODES, AREAS, SPR };
+window.__st = { get S() { return S; }, set S(v) { S = v; migrate(); }, get A() { return A; }, startAdv, genDungeon, genForest, endAdv, addXp, cook, hatch, openBackpack, advEat, parseCards, startMode, get studyView() { return studyView; }, set studyView(v) { studyView = v; }, profileCard, logout, restoreBox, backupSave, NET, charURL, petURL, hud, FI, fishAction, parseGrades, applyGrades, calcGpa, raidState, skillTree, achBox, collectionBox, parseMedia, MEDIA, roomTap, get farmLabels() { return farmLabels; }, parseAssignments, importBox, startTour, get tourI() { return tourI; }, P, F, goTo, enterScene, leaveScene, focusMinute, filterChat, bossAttacks, renderPanel, get mode() { return mode; }, get scene() { return scene; }, tap, NODES, AREAS, SPR };
 </script>
 </body>
 </html>

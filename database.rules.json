@@ -109,6 +109,12 @@
           ".write": "auth != null && root.child('pservers').child($sid).child('owner').val() === auth.uid"
         }
       }
+    },
+    "decks": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && !data.exists() && newData.child('by').val() === auth.uid"
+      }
     }
   }
 }
