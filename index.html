@@ -86,6 +86,7 @@ input[type=text],input[type=date],textarea{background:#fff;border:3px solid #d9b
 #media.on{display:block}
 #media .mbar{display:flex;gap:6px;align-items:center;padding:4px 6px;background:var(--paper);font-size:13px}
 #mBody{position:relative;width:100%}
+#tabletBtn{position:fixed;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:7}
 #saveBtn{position:fixed;left:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:7}
 #chatbox{position:fixed;left:10px;right:10px;bottom:calc(64px + env(safe-area-inset-bottom));z-index:7;display:none;gap:6px}
 #chatbox.on{display:flex}
@@ -117,6 +118,7 @@ input[type=text],input[type=date],textarea{background:#fff;border:3px solid #d9b
 <div id="tour"><img id="tourImg" alt=""><div class="say"><div id="tourText"></div><div class="row" style="justify-content:flex-end;margin-top:8px"><span class="muted tiny grow" id="tourStep"></span><button class="btn sm" id="tourSkip">Skip</button><button class="btn g sm" id="tourNext">Next</button></div></div></div>
 <div id="media"><div class="mbar"><span id="mTitle" class="grow" style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis"></span><a id="mOpen" target="_blank" rel="noopener" class="btn sm" style="text-decoration:none;color:inherit">Open</a><button class="btn sm" id="mClose">x</button></div><div id="mBody"></div></div>
 <button class="btn sm" id="saveBtn">Save</button>
+<button class="btn b" id="tabletBtn">Study</button>
 <div id="toasts"></div>
 <div id="ovl"><div class="box" id="ovlBox"></div></div>
 <script type="module">
@@ -478,7 +480,7 @@ function enterScene(area) {
 }
 function leaveScene() {
   if (mode !== 'scene') return;
-  mode = 'map'; fadeA = 1; scene = null; P.dest = null; placing = null; selFurn = null; if (MEDIA.cur && !MEDIA.screen) closeMedia(); else if (MEDIA.cur) $('#media').classList.remove('on'); FI.phase = 'idle';
+  tabletOpen = false; mode = 'map'; fadeA = 1; scene = null; P.dest = null; placing = null; selFurn = null; if (MEDIA.cur && !MEDIA.screen) closeMedia(); else if (MEDIA.cur) $('#media').classList.remove('on'); FI.phase = 'idle';
   $('#panel').classList.remove('on', 'big'); $('#bigShade').classList.remove('on'); hud(); bottomBar();
   NET.moved && NET.moved(true);
 }
@@ -1241,8 +1243,19 @@ function hallWire() {
 
 /* ---------- panel router ---------- */
 const PANELS = { quests: [questsPanel, questsWire], arena: [bossPanel, bossWire], farm: [farmPanel, farmWire], shop: [shopPanel, shopWire], hall: [hallPanel, hallWire] };
+let tabletOpen = false;
+function openTablet() { if (mode === 'adv' || mode === 'zoom') return; tabletOpen = true; if (!['list', 'deck', 'import', 'review', 'cards', 'quiz', 'match', 'write'].includes(studyView.v)) studyView = { v: 'list' }; renderPanel(); $('#panel').scrollTop = 0; }
+function closeTablet() { tabletOpen = false; studyRun = null; if (studyView.v !== 'deck') studyView = { v: 'list' }; renderPanel(); }
 function renderPanel() {
   const p = $('#panel');
+  if (tabletOpen && mode !== 'adv') {
+    const keep = document.activeElement && document.activeElement.id && p.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement.id : null, top0 = p.scrollTop;
+    p.classList.add('big', 'on'); $('#bigShade').classList.add('on');
+    p.innerHTML = '<div class="row" style="margin-bottom:6px;border-bottom:3px dashed #d9b48a;padding-bottom:6px"><div class="grow muted">Study tablet' + (F.running ? ' <span class="tag S">Focus timer running</span>' : '') + '</div><button class="btn sm" id="tbX">Close</button></div>' + studyPanel();
+    studyWire(); $('#tbX').onclick = closeTablet; p.scrollTop = top0;
+    if (keep && $('#' + keep)) $('#' + keep).focus();
+    return;
+  }
   if (mode !== 'scene' || !PANELS[scene]) { p.classList.remove('on', 'big'); $('#bigShade').classList.remove('on'); return; }
   const keepFocus = document.activeElement && document.activeElement.id && p.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement.id : null;
   const top = p.scrollTop;
@@ -3860,8 +3873,16 @@ function placeSave() {
   const pn = $('#panel'), land = W >= 760 && W >= H;
   const up = mode === 'scene' && !land && pn.classList.contains('on');
   b.style.top = up ? 'calc(60px + env(safe-area-inset-top))' : ''; b.style.bottom = up ? 'auto' : '';
+  const t = $('#tabletBtn'); if (!t) return;
+  t.style.display = mode === 'adv' || mode === 'zoom' || tourI >= 0 || tabletOpen ? 'none' : '';
+  const upT = up && !tabletOpen;
+  t.style.top = upT ? 'calc(60px + env(safe-area-inset-top))' : ''; t.style.bottom = upT ? 'auto' : '';
+  t.style.right = land && mode === 'scene' && pn.classList.contains('on') && !tabletOpen ? '414px' : '';
+  $('#bottom').style.right = mode === 'map' ? '92px' : '';
 }
 setInterval(placeSave, 300);
+$('#tabletBtn').onclick = openTablet;
+$('#bigShade').onclick = () => { if (tabletOpen) closeTablet(); };
 $('#mClose').onclick = () => { if (MEDIA.mine && MEDIA.mine.kind === 'screen') stopScreenShare(); else closeMedia(); renderPanel(); };
 { const rs0 = raidState(); if (rs0 && !rs0.won) setTimeout(() => toast('Exam week raid is on! Study to beat the Exam Titan in the arena.'), 1500); }
 requestAnimationFrame(frame);
