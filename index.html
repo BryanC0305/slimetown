@@ -69,6 +69,19 @@ input[type=text],input[type=date],textarea{background:#fff;border:3px solid #d9b
 #tour.on{display:flex}
 #tour img{width:64px;height:88px;image-rendering:pixelated;flex:none}
 #tour .say{background:var(--paper);border:3px solid var(--wood2);border-radius:10px;padding:10px 12px;box-shadow:0 3px 0 var(--wood2);flex:1;font-size:16px;line-height:1.35}
+#panel.big{left:50%!important;right:auto!important;top:50%!important;bottom:auto!important;transform:translate(-50%,-50%);width:min(920px,94vw)!important;max-height:88vh!important;height:auto;padding:18px;z-index:8;font-size:18px}
+#panel.big .btn{font-size:18px;padding:10px 14px}
+#panel.big .btn.sm{font-size:16px}
+#panel.big h2{font-size:28px}
+#panel.big input[type=text],#panel.big textarea{font-size:18px}
+#panel.big #scCard{min-height:min(46vh,380px)!important;font-size:clamp(22px,3.2vw,40px)!important}
+#panel.big .mtg{grid-template-columns:repeat(4,1fr)!important}
+#panel.big .mtg .btn{min-height:min(16vh,130px)!important;font-size:clamp(14px,1.6vw,20px)!important}
+#panel.big .qopt{font-size:clamp(16px,1.8vw,22px)!important;padding:14px!important}
+#panel.big .qprompt{font-size:clamp(18px,2.2vw,28px)!important}
+@media (max-width:600px){#panel.big .mtg{grid-template-columns:repeat(3,1fr)!important}}
+#bigShade{position:fixed;inset:0;background:rgba(43,33,24,.45);z-index:7;display:none}
+#bigShade.on{display:block}
 #media{position:fixed;z-index:4;display:none;background:#2b2118;border:4px solid var(--wood2);border-radius:10px;overflow:hidden;box-shadow:0 4px 0 var(--wood2)}
 #media.on{display:block}
 #media .mbar{display:flex;gap:6px;align-items:center;padding:4px 6px;background:var(--paper);font-size:13px}
@@ -96,6 +109,7 @@ input[type=text],input[type=date],textarea{background:#fff;border:3px solid #d9b
   <div class="pill" id="hudSeason" style="font-size:14px"></div>
   <div class="pill" id="hudCoins"><span class="coin"></span><span id="coinN">0</span></div>
 </div>
+<div id="bigShade"></div>
 <div class="panel" id="panel"></div>
 <div class="bottom" id="bottom"></div>
 <div id="chatbox"><input type="text" id="chatIn" maxlength="60" placeholder="Say something" class="grow"><button class="btn g" id="chatSend">Send</button></div>
@@ -465,7 +479,7 @@ function enterScene(area) {
 function leaveScene() {
   if (mode !== 'scene') return;
   mode = 'map'; fadeA = 1; scene = null; P.dest = null; placing = null; selFurn = null; if (MEDIA.cur && !MEDIA.screen) closeMedia(); else if (MEDIA.cur) $('#media').classList.remove('on'); FI.phase = 'idle';
-  $('#panel').classList.remove('on'); hud(); bottomBar();
+  $('#panel').classList.remove('on', 'big'); $('#bigShade').classList.remove('on'); hud(); bottomBar();
   NET.moved && NET.moved(true);
 }
 
@@ -1229,9 +1243,11 @@ function hallWire() {
 const PANELS = { quests: [questsPanel, questsWire], arena: [bossPanel, bossWire], farm: [farmPanel, farmWire], shop: [shopPanel, shopWire], hall: [hallPanel, hallWire] };
 function renderPanel() {
   const p = $('#panel');
-  if (mode !== 'scene' || !PANELS[scene]) { p.classList.remove('on'); return; }
+  if (mode !== 'scene' || !PANELS[scene]) { p.classList.remove('on', 'big'); $('#bigShade').classList.remove('on'); return; }
   const keepFocus = document.activeElement && document.activeElement.id && p.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement.id : null;
   const top = p.scrollTop;
+  const big = scene === 'study' && ['cards', 'quiz', 'match', 'write', 'review', 'import'].includes(studyView.v);
+  p.classList.toggle('big', big); $('#bigShade').classList.toggle('on', big);
   p.innerHTML = PANELS[scene][0](); PANELS[scene][1]();
   p.classList.add('on'); p.scrollTop = top;
   if (keepFocus && $('#' + keepFocus)) $('#' + keepFocus).focus();
@@ -3637,22 +3653,22 @@ function studyQuizHtml() {
   if (r.i >= r.qs.length) return '<h2>Quiz done</h2><p style="font-size:22px">' + r.score + ' of ' + r.qs.length + ' right</p><p class="muted tiny">' + esc(r.msg || '') + '</p><button class="btn g" data-mode="quiz">New quiz</button> <button class="btn" data-sv="deck">Back to set</button>';
   const q = r.qs[r.i];
   return '<div class="row"><button class="btn sm" data-sv="deck">&lt; Set</button><div class="grow muted tiny" style="text-align:right">Question ' + (r.i + 1) + ' of ' + r.qs.length + ', ' + r.score + ' right</div></div>' +
-    '<div class="card" style="font-size:18px;margin-top:8px">' + (q.askTerm ? 'Which term matches: ' : 'What does this mean: ') + '<b style="font-weight:600">' + esc(q.prompt) + '</b></div>' +
-    q.opts.map((o, k) => { let bg = ''; if (r.picked !== null) { if (o === q.right) bg = 'background:#8fd18f'; else if (k === r.picked) bg = 'background:#f08a7a'; } return '<button class="btn" data-qo="' + k + '" style="width:100%;margin-top:6px;text-align:left;' + bg + '"' + (r.picked !== null ? ' disabled' : '') + '>' + esc(o) + '</button>'; }).join('') +
+    '<div class="card qprompt" style="font-size:18px;margin-top:8px">' + (q.askTerm ? 'Which term matches: ' : 'What does this mean: ') + '<b style="font-weight:600">' + esc(q.prompt) + '</b></div>' +
+    q.opts.map((o, k) => { let bg = ''; if (r.picked !== null) { if (o === q.right) bg = 'background:#8fd18f'; else if (k === r.picked) bg = 'background:#f08a7a'; } return '<button class="btn qopt" data-qo="' + k + '" style="width:100%;margin-top:6px;text-align:left;' + bg + '"' + (r.picked !== null ? ' disabled' : '') + '>' + esc(o) + '</button>'; }).join('') +
     (r.picked !== null ? '<button class="btn g" id="qzNext" style="width:100%;margin-top:10px">' + (r.i + 1 >= r.qs.length ? 'See score' : 'Next') + '</button>' : '');
 }
 function studyMatchHtml() {
   const r = studyRun; if (!r) return '';
   if (r.end) return '<h2>All matched</h2><p style="font-size:22px">' + r.end.toFixed(1) + ' seconds</p><p class="muted tiny">' + esc(r.msg || '') + '</p><button class="btn g" data-mode="match">Play again</button> <button class="btn" data-sv="deck">Back to set</button>';
   return '<div class="row"><button class="btn sm" data-sv="deck">&lt; Set</button><div class="grow muted" style="text-align:right" id="mtTime">0.0s</div></div><div class="muted tiny" style="margin:4px 0">Tap a term, then its meaning.</div>' +
-    '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">' + r.tiles.map((t, k) => t.gone ? '<div></div>' : '<button class="btn" data-mt="' + k + '" style="min-height:64px;font-size:13px;padding:4px;' + (r.sel === k ? 'background:#f5d36b;' : '') + (r.miss && r.miss.includes(k) ? 'background:#f08a7a;' : '') + '">' + esc(t.s.length > 60 ? t.s.slice(0, 58) + '...' : t.s) + '</button>').join('') + '</div>';
+    '<div class="mtg" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">' + r.tiles.map((t, k) => t.gone ? '<div></div>' : '<button class="btn" data-mt="' + k + '" style="min-height:64px;font-size:13px;padding:4px;' + (r.sel === k ? 'background:#f5d36b;' : '') + (r.miss && r.miss.includes(k) ? 'background:#f08a7a;' : '') + '">' + esc(t.s.length > 60 ? t.s.slice(0, 58) + '...' : t.s) + '</button>').join('') + '</div>';
 }
 function studyWriteHtml() {
   const d = deck(), r = studyRun; if (!d || !r) return '';
   if (r.i >= r.order.length) return '<h2>Done</h2><p style="font-size:22px">' + r.score + ' of ' + r.order.length + ' right</p><p class="muted tiny">' + esc(r.msg || '') + '</p><button class="btn g" data-mode="write">Go again</button> <button class="btn" data-sv="deck">Back to set</button>';
   const c = d.cards[r.order[r.i]];
   return '<div class="row"><button class="btn sm" data-sv="deck">&lt; Set</button><div class="grow muted tiny" style="text-align:right">' + (r.i + 1) + ' of ' + r.order.length + ', ' + r.score + ' right</div></div>' +
-    '<div class="card" style="font-size:18px;margin-top:8px">' + esc(c.d) + '</div>' +
+    '<div class="card qprompt" style="font-size:18px;margin-top:8px">' + esc(c.d) + '</div>' +
     (r.res === null ? '<input type="text" id="wrIn" placeholder="Type the term" value="' + esc(r.ans) + '"><button class="btn g" id="wrGo" style="width:100%;margin-top:8px">Check</button><button class="btn sm" id="wrSkip" style="margin-top:6px">I do not know</button>'
       : '<div class="card" style="background:' + (r.res ? '#eaf6e4' : '#f8d0d0') + '">' + (r.res ? 'Correct!' : 'The answer is: <b style="font-weight:600">' + esc(c.t) + '</b>') + (r.ans && !r.res ? '<div class="muted tiny">You wrote: ' + esc(r.ans) + '</div>' : '') + '</div>' + (!r.res && r.ans ? '<button class="btn sm" id="wrOk">I was right</button> ' : '') + '<button class="btn g" id="wrNext" style="width:100%;margin-top:8px">Next</button>');
 }
