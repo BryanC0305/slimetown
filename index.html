@@ -65,10 +65,11 @@ input[type=text],input[type=date],textarea{background:#fff;border:3px solid #d9b
 .toast.bad{background:#f8d0d0}
 @keyframes tin{from{transform:translateY(-10px);opacity:0}}
 .bottom{position:fixed;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;z-index:5}
-#tour{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:15;display:none;gap:10px;align-items:flex-end;max-width:520px;margin:0 auto}
+#tour{position:fixed;left:10px;top:calc(58px + env(safe-area-inset-top));width:min(460px,calc(100vw - 20px));z-index:15;display:none;gap:8px;align-items:flex-start}
 #tour.on{display:flex}
-#tour img{width:64px;height:88px;image-rendering:pixelated;flex:none}
-#tour .say{background:var(--paper);border:3px solid var(--wood2);border-radius:10px;padding:10px 12px;box-shadow:0 3px 0 var(--wood2);flex:1;font-size:16px;line-height:1.35}
+#tour img{width:44px;height:60px;image-rendering:pixelated;flex:none}
+#tour.done .say{background:#eaf6e4}
+#tour .say{background:var(--paper);border:3px solid var(--wood2);border-radius:10px;padding:10px 12px;box-shadow:0 3px 0 var(--wood2);flex:1;font-size:15px;line-height:1.35;padding:8px 10px}
 #panel.big{left:50%!important;right:auto!important;top:50%!important;bottom:auto!important;transform:translate(-50%,-50%);width:min(920px,94vw)!important;max-height:88vh!important;height:auto;padding:18px;z-index:8;font-size:18px}
 #panel.big .btn{font-size:18px;padding:10px 14px}
 #panel.big .btn.sm{font-size:16px}
@@ -115,7 +116,7 @@ input[type=text],input[type=date],textarea{background:#fff;border:3px solid #d9b
 <div class="bottom" id="bottom"></div>
 <div id="chatbox"><input type="text" id="chatIn" maxlength="60" placeholder="Say something" class="grow"><button class="btn g" id="chatSend">Send</button></div>
 <div class="emotes" id="emotes"></div>
-<div id="tour"><img id="tourImg" alt=""><div class="say"><div id="tourText"></div><div class="row" style="justify-content:flex-end;margin-top:8px"><span class="muted tiny grow" id="tourStep"></span><button class="btn sm" id="tourSkip">Skip</button><button class="btn g sm" id="tourNext">Next</button></div></div></div>
+<div id="tour"><img id="tourImg" alt=""><div class="say"><div id="tourText"></div><div class="row" style="justify-content:flex-end;margin-top:8px"><span class="muted tiny grow" id="tourStep"></span><button class="btn sm" id="tourSkip">Skip tour</button><button class="btn b sm" id="tourGo">Take me there</button><button class="btn g sm" id="tourNext">Next</button></div></div></div>
 <div id="media"><div class="mbar"><span id="mTitle" class="grow" style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis"></span><a id="mOpen" target="_blank" rel="noopener" class="btn sm" style="text-decoration:none;color:inherit">Open</a><button class="btn sm" id="mClose">x</button></div><div id="mBody"></div></div>
 <button class="btn sm" id="saveBtn">Save</button>
 <button class="btn b" id="tabletBtn">Study</button>
@@ -605,7 +606,7 @@ function charEditor(first) {
   const x = $('#chX'); if (x) x.onclick = closeOverlay;
   $('#chOk').onclick = () => {
     ch.name = filterChat($('#chName').value.trim()).slice(0, 16) || 'Slimey';
-    S.char = ch; save(); closeOverlay(); hud(); if (first && !S.tourDone) setTimeout(startTour, 400); NET.pubProfile && NET.pubProfile(); NET.moved && NET.moved(true);
+    S.char = ch; save(); closeOverlay(); hud(); NET.pubProfile && NET.pubProfile(); NET.moved && NET.moved(true);
   };
   draw();
 }
@@ -1118,7 +1119,7 @@ function plotTap(i, sx, sy, list) {
     const k = S.farm.sel || 'carrot';
     if (seedCount(k) <= 0) { toast('No ' + CROPS[k].n.toLowerCase() + ' seeds. Buy some at the shop.', 1); return; }
     if (k !== 'carrot') S.farm.seeds[k]--;
-    p.crop = k; p.g = 0; save(); renderPanel(); floatText('Planted', sx, sy, '#c8f0a0');
+    tutFlag('plant'); p.crop = k; p.g = 0; save(); renderPanel(); floatText('Planted', sx, sy, '#c8f0a0');
   } else if (p.g >= CROPS[p.crop].min) {
     S.farm.basket[p.crop] = (S.farm.basket[p.crop] || 0) + 1; found('crop:' + p.crop); cnt('harvest');
     floatText('+1 ' + CROPS[p.crop].n, sx, sy, '#c8f0a0');
@@ -1184,7 +1185,7 @@ function shopWire() {
   document.querySelectorAll('[data-fit]').forEach(b => b.onclick = () => { const o = OUTFITS[b.dataset.fit]; S.outfit[o.slot] = S.outfit[o.slot] === b.dataset.fit ? null : b.dataset.fit; save(); hud(); renderPanel(); NET.moved && NET.moved(true); });
   document.querySelectorAll('[data-buy]').forEach(b => b.onclick = async e => {
     const [k, v, v2] = b.dataset.buy.split(':'); const sx = e.clientX, sy = e.clientY;
-    const pay = n => { if (S.coins < n) { toast('Not enough coins', 1); return false; } addCoins(-n, sx, sy); return true; };
+    const pay = n => { if (S.coins < n) { toast('Not enough coins', 1); return false; } addCoins(-n, sx, sy); tutFlag('buy'); return true; };
     if (k === 'seed') { if (pay(CROPS[v].price)) { S.farm.seeds[v] = (S.farm.seeds[v] || 0) + 1; toast('Got a ' + CROPS[v].n.toLowerCase() + ' seed'); } }
     else if (k === 'plot') { if (S.farm.plots.length < MAX_PLOTS && pay(plotPrice(S.farm.plots.length))) { S.farm.plots.push({ crop: null, g: 0 }); toast('New plot added to your farm'); } }
     else if (k === 'hat') { if (pay(HATS[v].price)) { S.hats.push(v); S.hat = v; found('style:' + v); hud(); NET.pubProfile && NET.pubProfile(); toast('You are wearing the ' + HATS[v].n.toLowerCase()); } }
@@ -2877,6 +2878,7 @@ function bagGroups() {
   return g;
 }
 function bagBox(open) {
+  tutFlag('bag');
   const g = bagGroups();
   let h = '<h2 style="margin:0 0 4px">Bag</h2><p class="muted tiny" style="margin:0 0 6px">' + S.coins + ' coins. Tap a section to open or close it.</p>';
   h += g.map(([n, rows]) => '<details class="bagSec"' + (open === undefined || open === n ? ' open' : '') + '><summary style="cursor:pointer;font-size:17px;margin-top:8px">' + n + ' <span class="muted tiny">' + rows.length + '</span></summary>' + rows.join('') + '</details>').join('') || '<p class="muted">Your bag is empty.</p>';
@@ -2898,6 +2900,7 @@ const INDEX_CATS = [
 ];
 let idxCat = 'Crops', idxQ = '';
 function indexBox() {
+  tutFlag('idx');
   let h = '<h2 style="margin:0 0 4px">Item index</h2><p class="muted tiny" style="margin:0 0 6px">What every item in Slime Town does.</p>' +
     '<input id="ixQ" placeholder="Search items" value="' + esc(idxQ) + '" style="width:100%;margin-bottom:6px"><div class="chips" id="ixCats">' +
     INDEX_CATS.map(([n]) => '<div class="chip' + (!idxQ && n === idxCat ? ' on' : '') + '" data-ic="' + n + '">' + n + '</div>').join('') + '</div><div id="ixList" style="margin-top:6px"></div>' +
@@ -3827,7 +3830,7 @@ function studyWire() {
   const dl = $('#sdDel'); if (dl) dl.onclick = () => confirmBox('Delete the set ' + esc(d.name) + '?', () => { S.decks = S.decks.filter(x => x !== d); studyView = { v: 'list' }; save(); renderPanel(); });
   const r = studyRun;
   if (studyView.v === 'cards' && r) {
-    const card = $('#scCard'); if (card) card.onclick = () => { r.flip = !r.flip; renderPanel(); };
+    const card = $('#scCard'); if (card) card.onclick = () => { r.flip = !r.flip; tutFlag('flip'); renderPanel(); };
     const mark = k => { const c = d.cards[r.order[r.i]]; if (k && !c.k) r.learned++; c.k = k ? 1 : 0; r.i++; r.flip = false; if (r.i >= r.order.length) r.msg = studyReward(r.order.length >= 5 ? 10 : 4, r.order.length >= 10 ? 2 : 1, 'Flashcards done.'); save(); renderPanel(); };
     const y = $('#scYes'); if (y) y.onclick = () => mark(1); const n = $('#scNo'); if (n) n.onclick = () => mark(0);
   }
@@ -3880,37 +3883,87 @@ function studyLabels() {
 }
 SCENES.study = sceneStudy; PANELS.study = [studyPanel, studyWire];
 
-/* ---------- guided tour ---------- */
-const TOUR_STEPS = [
-  [null, n => 'Hi ' + n + '! I am Goop. Welcome to Slime Town. Let me show you around.'],
-  ['quests', () => 'This is the quest board. Pin one-time to-dos or daily and weekly quests. Small, Medium and Big quests pay 5, 12 and 25 coins, and streaks pay bonus coins.'],
-  ['arena', () => 'The boss arena. Turn a big assignment into a boss and split it into steps. Every step you check off hits it. Miss the due date and it steals coins.'],
-  ['farm', () => 'Your farm. Tap Start focusing and your crops grow every minute you stay in the app. You earn coins and XP too. The barn has your kitchen and pets.'],
-  ['shop', () => 'The shop sells seeds, gear, pet eggs, kitchen tools, outfits and boss power-ups.'],
-  ['hall', () => 'The friends hall. Once you sign in you can add friends, climb the weekly focus leaderboard and fight team bosses.'],
-  ['forest', () => 'Past the river is the Wild forest. Fight monsters, find loot, and go deep into the dungeon. Every 5th floor has a boss.'],
-  [null, () => 'Tap any place on the map to walk there, and tap your name at the top for your backpack.' + (FIREBASE_CONFIG && !NET.on ? ' Tap Sign in with Google at the bottom right to save your progress and play with friends.' : '') + ' Have fun!']
+/* ---------- tutorial (hands-on) ---------- */
+let tourI = -1; // old blocking tour is gone; kept so older checks stay false
+const SAMPLE_DECK = [['Quest board', 'Your to-do list. Pin quests and check them off for coins'], ['Boss arena', 'Turn a big assignment into a boss and hit it with steps'], ['Focus farm', 'Crops grow and you earn coins while you focus'], ['Study tablet', 'Flashcards, quizzes and matching, open it anywhere'], ['Backpack', 'Tap your name to see your bag, gear and the item index']];
+const tb = () => S.tut.base;
+const TUT = [
+  { t: n => 'Hi ' + n + '! I am Goop. Let me show you around Slime Town. You will try one quick thing in each place. Here are 2 carrots and 20 coins to start.', next: 1 },
+  { a: 'quests', t: () => 'This is the quest board, your to-do list. Type a quest, like Read 10 pages, and tap Pin quest.', done: () => S.quests.length > tb().q },
+  { a: 'quests', t: () => 'Now tap the check box on your quest to finish it. Quests pay coins and XP, and streaks pay extra.', done: () => S.cnt.quests > tb().cq },
+  { a: 'arena', t: () => 'The boss arena turns a big assignment into a boss. Tap New boss and make one with at least one step.', done: () => S.bosses.length > tb().b },
+  { a: 'arena', t: () => 'Check off a step to hit your boss. Finish every step before the due date to win, or it steals coins.', done: () => S.cnt.steps > tb().st },
+  { a: 'farm', t: () => 'Your farm. Tap an empty plot to plant a carrot.', done: () => S.tut.f.plant || S.farm.plots.every(p => p.crop) },
+  { a: 'farm', t: () => 'Now tap Start focusing. Crops grow and you earn coins every minute you focus. You can leave it running.', done: () => F.running },
+  { a: 'farm', t: () => 'Open the Kitchen tab and cook a carrot soup with your carrots. Meals heal you on adventures and boost your crops.', done: () => S.cnt.meals > tb().m, setup: () => { if ((S.farm.basket.carrot || 0) < 2) S.farm.basket.carrot = 2; } },
+  { a: 'shop', t: () => 'The shop. Buy anything you like, maybe a seed or a hat. Look through the tabs.', done: () => S.tut.f.buy, setup: () => { if (S.coins < 10) S.coins = 10; } },
+  { t: () => 'Tap your name at the top to open your backpack. Open the Bag to see what you own, then the Item index to see what everything does.', done: () => S.tut.f.bag && S.tut.f.idx, back: 1 },
+  { a: 'study', t: () => 'The study center. Tap the Study button to open the study tablet, which works anywhere. Open Slime Town basics, pick Flashcards and tap the card to flip it.', done: () => S.tut.f.flip, setup: () => { if (!S.decks.some(d => d.id === 'tutdeck')) S.decks.push({ id: 'tutdeck', name: 'Slime Town basics', cards: SAMPLE_DECK.map(([t, d]) => ({ t, d, k: 0 })) }); } },
+  { a: 'forest', t: () => 'The Wild forest. Beat one monster. ' + (touchUI ? 'Drag on the left side to move and hold Attack on the right.' : 'Move with WASD or the arrow keys and click to attack.'), done: () => S.cnt.kills > tb().k },
+  { t: () => 'Nice fighting! Pick up any loot, then walk back to where you came in to go home.', done: () => mode !== 'adv' },
+  { t: () => 'A few more places to find later: the friends hall for friends and team bosses, the fishing dock, your home to decorate, and empty lots where you can build a library, museum, dojo and greenhouse.', next: 1 },
+  { t: () => 'All done! Here is a pet egg and 50 coins. Focus on the farm to hatch the egg.' + (FIREBASE_CONFIG && !NET.on ? ' Tap Sign in with Google to save your progress on every device.' : '') + ' Have fun!', next: 1, last: 1 }
 ];
-let tourI = -1;
-function startTour() {
-  if (mode === 'scene') leaveScene();
-  if (mode !== 'map') return;
-  tourI = 0; $('#tourImg').src = charURL({ type: 'slime', color: '#7ad08a' }, 'leaf', 4);
-  $('#tour').classList.add('on'); $('#bottom').style.display = 'none'; tourShow();
+let tutOn = false, tutSent = -1, tutWait = 0;
+function tutFlag(k) { if (tutOn && S.tut) S.tut.f[k] = 1; }
+function tutBase() { return { q: S.quests.length, cq: S.cnt.quests || 0, b: S.bosses.length, st: S.cnt.steps || 0, m: S.cnt.meals || 0, k: S.cnt.kills || 0 }; }
+function startTut(replay) {
+  if (!S.char) return;
+  if (replay || !S.tut || typeof S.tut.i !== 'number') S.tut = { i: 0, base: tutBase(), f: {}, replay: !!replay || !!S.tut2Done };
+  if (!S.tut.replay && !S.tut.kit) { S.tut.kit = 1; S.farm.basket.carrot = (S.farm.basket.carrot || 0) + 2; addCoins(20); }
+  tutOn = true; tutSent = -1; save();
+  $('#tourImg').src = charURL({ type: 'slime', color: '#7ad08a' }, 'leaf', 4);
+  $('#tour').classList.add('on'); tutShow();
 }
-function tourShow() {
-  const [area, text] = TOUR_STEPS[tourI];
-  $('#tourText').textContent = text(S.char ? S.char.name : 'friend');
-  $('#tourStep').textContent = (tourI + 1) + ' of ' + TOUR_STEPS.length;
-  $('#tourNext').textContent = tourI === TOUR_STEPS.length - 1 ? 'Done' : 'Next';
-  if (area) { goTo(area); P.dest = null; }
+function tutStep() { return TUT[S.tut.i]; }
+function tutShow() {
+  const st = tutStep(); if (!st) return endTut();
+  if (st.setup) st.setup();
+  $('#tour').classList.remove('done');
+  $('#tourText').textContent = st.t(S.char ? S.char.name : 'friend');
+  $('#tourStep').textContent = (S.tut.i + 1) + ' of ' + TUT.length;
+  $('#tourNext').style.display = st.next ? '' : 'none';
+  $('#tourNext').textContent = st.last ? 'Done' : 'Next';
+  $('#tourSkip').style.display = S.tut.replay ? '' : 'none';
+  tutTick();
 }
-function endTour() {
-  tourI = -1; $('#tour').classList.remove('on'); $('#bottom').style.display = '';
-  S.tourDone = 1; save();
+function tutAdvance() {
+  S.tut.i++; S.tut.base = tutBase(); tutSent = -1; save();
+  if (S.tut.i >= TUT.length) endTut(); else tutShow();
 }
-$('#tourNext').onclick = () => { if (tourI < 0) return; if (tourI >= TOUR_STEPS.length - 1) endTour(); else { tourI++; tourShow(); } };
-$('#tourSkip').onclick = endTour;
+function endTut() {
+  if (S.tut && !S.tut.replay && !S.tut2Done) { S.eggs.push({ id: uid8(), rare: 0, need: 20, prog: 0 }); addCoins(50); toast('Got a pet egg and 50 coins'); }
+  S.tut2Done = 1; S.tourDone = 1; S.tut = null; tutOn = false;
+  $('#tour').classList.remove('on'); save();
+}
+function tutTick() {
+  if (!tutOn || !S.tut) return;
+  const st = tutStep(); if (!st) return;
+  const go = $('#tourGo');
+  const there = !st.a || (st.a === 'forest' ? mode === 'adv' : mode === 'scene' && scene === st.a) || (st.a === 'study' && tabletOpen);
+  go.style.display = st.a && !there && (mode === 'map' || mode === 'scene') && !tutWait ? '' : 'none';
+  if (st.a && !there && tutSent !== S.tut.i && (mode === 'map' || mode === 'scene') && !$('#ovl').classList.contains('on')) { tutSent = S.tut.i; tutGo(); }
+  if (st.done && !tutWait && st.done()) {
+    tutWait = 1; $('#tour').classList.add('done'); $('#tourText').textContent = 'Nice! ' + ['Got it.', 'You did it.', 'Well done.'][S.tut.i % 3]; go.style.display = 'none';
+    setTimeout(() => { tutWait = 0; if (tutOn) tutAdvance(); }, 1300);
+  }
+}
+function tutGo() {
+  const st = tutStep(); if (!st || !st.a) return;
+  if (mode === 'scene') { if (scene === st.a) return; leaveScene(); }
+  if (mode === 'map') goTo(st.a);
+}
+$('#tourGo').onclick = tutGo;
+$('#tourNext').onclick = () => { if (tutOn && !tutWait) tutAdvance(); };
+$('#tourSkip').onclick = () => { if (S.tut && S.tut.replay) endTut(); };
+function startTour() { startTut(true); }
+setInterval(() => {
+  if (!tutOn && S.char && !S.tut2Done && (mode === 'map' || mode === 'scene') && !$('#ovl').classList.contains('on')) startTut(false);
+  tutTick();
+  const t = $('#tour'); if (!t) return;
+  const land = W >= 760 && W >= H, up = mode === 'scene' && !land && $('#panel').classList.contains('on');
+  t.style.top = 'calc(' + (up ? 108 : mode === 'adv' ? 124 : 58) + 'px + env(safe-area-inset-top))';
+}, 400);
 
 /* ---------- start ---------- */
 hud(); bottomBar();
@@ -3994,7 +4047,7 @@ $('#mClose').onclick = () => { if (MEDIA.mine && MEDIA.mine.kind === 'screen') s
 { const rs0 = raidState(); if (rs0 && !rs0.won) setTimeout(() => toast('Exam week raid is on! Study to beat the Exam Titan in the arena.'), 1500); }
 requestAnimationFrame(frame);
 initOnline();
-window.__st = { get S() { return S; }, set S(v) { S = v; migrate(); }, get A() { return A; }, startAdv, genDungeon, genForest, endAdv, addXp, cook, hatch, openBackpack, advEat, parseCards, startMode, get studyView() { return studyView; }, set studyView(v) { studyView = v; }, profileCard, logout, restoreBox, backupSave, NET, charURL, petURL, hud, FI, fishAction, parseGrades, applyGrades, calcGpa, raidState, skillTree, achBox, collectionBox, parseMedia, MEDIA, roomTap, get farmLabels() { return farmLabels; }, parseAssignments, importBox, startTour, get tourI() { return tourI; }, P, F, goTo, enterScene, leaveScene, focusMinute, filterChat, bossAttacks, renderPanel, get mode() { return mode; }, get scene() { return scene; }, tap, NODES, AREAS, SPR };
+window.__st = { plotTap, startTut, get tutOn() { return tutOn; }, TUT, get S() { return S; }, set S(v) { S = v; migrate(); }, get A() { return A; }, startAdv, genDungeon, genForest, endAdv, addXp, cook, hatch, openBackpack, advEat, parseCards, startMode, get studyView() { return studyView; }, set studyView(v) { studyView = v; }, profileCard, logout, restoreBox, backupSave, NET, charURL, petURL, hud, FI, fishAction, parseGrades, applyGrades, calcGpa, raidState, skillTree, achBox, collectionBox, parseMedia, MEDIA, roomTap, get farmLabels() { return farmLabels; }, parseAssignments, importBox, startTour, get tourI() { return tourI; }, P, F, goTo, enterScene, leaveScene, focusMinute, filterChat, bossAttacks, renderPanel, get mode() { return mode; }, get scene() { return scene; }, tap, NODES, AREAS, SPR };
 </script>
 </body>
 </html>
